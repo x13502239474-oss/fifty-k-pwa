@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>正在进入五十K...</title>
+    <script>
+      (function () {
+        var path = window.location.pathname + window.location.search;
+        sessionStorage.setItem('fiftyk_redirect_path', path);
+        var parts = window.location.pathname.split('/');
+        var roomIdx = parts.indexOf('room');
+        var base =
+          roomIdx > 0 ? parts.slice(0, roomIdx).join('/') + '/' : '/';
+        window.location.replace(base);
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>

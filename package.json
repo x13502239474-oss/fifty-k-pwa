@@ -1,0 +1,29 @@
+{
+  "name": "fifty-k-pwa",
+  "version": "1.0.0",
+  "private": true,
+  "description": "中国扑克牌「五十K (50K)」PWA — 独立规则引擎、五级隐藏身份博弈AI与实时多人联机平台",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,green \"npm run dev:server\" \"npm run dev:web\"",
+    "dev:server": "npm run dev --workspace=@fifty-k/server",
+    "dev:web": "npm run dev --workspace=@fifty-k/web",
+    "build": "npm run build --workspace=@fifty-k/engine && npm run build --workspace=@fifty-k/server && npm run build --workspace=@fifty-k/web",
+    "build:engine": "npm run build --workspace=@fifty-k/engine",
+    "build:server": "npm run build --workspace=@fifty-k/server",
+    "build:web": "npm run build --workspace=@fifty-k/web",
+    "test": "npm run test:engine && npm run test:server",
+    "test:engine": "npm run test --workspace=@fifty-k/engine",
+    "test:server": "npm run test --workspace=@fifty-k/server",
+    "benchmark:ai": "npm run benchmark --workspace=@fifty-k/engine"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.8"
+  }
+}

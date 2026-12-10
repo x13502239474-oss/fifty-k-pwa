@@ -1,0 +1,16 @@
+services:
+  fifty-k:
+    build: .
+    container_name: fifty-k-pwa
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      PORT: "3001"
+      HOST: "0.0.0.0"
+      DB_PATH: "/data/fifty-k.db"
+      CORS_ORIGIN: "*"
+      TURN_TIMEOUT_MS: "30000"
+      DISCONNECT_GRACE_MS: "60000"
+    volumes:
+      - ./data:/data

@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: fifty-k-server
+    runtime: docker
+    plan: starter
+    autoDeploy: true
+    healthCheckPath: /api/health
+    disk:
+      name: fifty-k-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: PORT
+        value: "3001"
+      - key: DB_PATH
+        value: /data/fifty-k.db
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: TURN_TIMEOUT_MS
+        value: "30000"
+      - key: DISCONNECT_GRACE_MS
+        value: "60000"

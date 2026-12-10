@@ -1,0 +1,79 @@
+import { X } from 'lucide-react';
+
+interface RulesModalProps {
+  onClose: () => void;
+}
+
+export function RulesModal({ onClose }: RulesModalProps) {
+  return (
+    <div className="modal-backdrop">
+      <div className="modal-card">
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 12,
+          }}
+        >
+          <h3 style={{ margin: 0 }}>中国扑克牌「五十K」核心规则</h3>
+          <button className="btn btn-ghost btn-sm" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <div style={{ display: 'grid', gap: 12, fontSize: 13, lineHeight: 1.65, color: 'var(--text-secondary)' }}>
+          <section>
+            <strong style={{ color: 'var(--text-primary)' }}>1. 发牌与首出</strong>
+            <div>
+              使用一副 54 张完整扑克牌，四人顺时针逐张发牌（14 / 14 / 13 / 13），无底牌。首局随机起发，后续由上一局上游起发。每局持有 ♠3 的玩家获得首出权。
+            </div>
+          </section>
+
+          <section>
+            <strong style={{ color: 'var(--text-primary)' }}>2. 隐藏身份与静默原则</strong>
+            <div>
+              正常情况下大王与小王持有者为队友，无王两人为另一方；但开局所有身份严格隐藏。若同一人同时持大小王，其真实阵营为「一打三」，但允许保持静默伪装成二打二，直至牌局结束揭晓。
+            </div>
+          </section>
+
+          <section>
+            <strong style={{ color: 'var(--text-primary)' }}>3. 主动宣战</strong>
+            <div>
+              任何玩家（无论是否持王）均可在出第一张牌前按顺时针表态是否主动宣战一打三。首位宣战者立即公开单人阵营，且最终净胜积分 ×2；无人宣战则进入隐藏身份局。
+            </div>
+          </section>
+
+          <section>
+            <strong style={{ color: 'var(--text-primary)' }}>4. 牌面大小与合法牌型</strong>
+            <div>
+              单张大小：大王 &gt; 小王 &gt; 2 &gt; A &gt; K &gt; ... &gt; 3。计分牌：5（5分）、10（10分）、K（10分），总计 100 分。
+              <br />
+              • 允许：单张、对子、连对（≥2对，含A不含2）、三带一、三带二、连三带单/带对（等量带牌不混带）。
+              <br />
+              • 严格禁止：单张顺子、对子2、三张2、任何时候裸出三张（必须带牌）。
+            </div>
+          </section>
+
+          <section>
+            <strong style={{ color: 'var(--text-primary)' }}>5. 五十K与炸弹层级</strong>
+            <div>
+              双王炸 &gt; 四2炸弹（仅双王同持且已宣战可用）&gt; 普通四牌炸弹（AAAA..3333）&gt; 真五十K（♠ &gt; ♥ &gt; ♣ &gt; ♦）&gt; 假五十K（互不压制）&gt; 普通牌型。
+            </div>
+          </section>
+
+          <section>
+            <strong style={{ color: 'var(--text-primary)' }}>6. 接风、终局与上供结算</strong>
+            <div>
+              • 玩家出完牌即刻记录名次并退出后续轮次；若其最后一手赢得轮次且余下人全不要，顺位由其顺时针下一名仍在局中的玩家接风领出。
+              <br />
+              • 第 3 人出完（三游）即时终局，末游手中未打出的 5/10/K 分牌直接作废。
+              <br />
+              • 上供：2打2中上游方搭档非末游则对方上供 20 分（上游与末游同队则打平）；1打3中独狼上游收 20、二游打平、三/末游付 20。不足 20 分扣至 0 分，胜方仍得 20 分。
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

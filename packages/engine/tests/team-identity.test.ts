@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createDeck,
+  createRound,
+  getObservation,
+  parseCardId,
+  submitDeclaration,
+  submitPass,
+  submitPlay,
+} from '../src/index.js';
+
+function makeRiggedDeck(seat0Cards: string[], seat1Cards: string[], seat2Cards: string[], seat3Cards: string[]) {
+  const full = createDeck();
+  const byId = new Map(full.map((c) => [c.id, c]));
+  const used = new Set([...seat0Cards, ...seat1Cards, ...seat2Cards, ...seat3Cards]);
+  const rest = full.filter((c) => !used.has(c.id));
+
+  const seats: string[][] = [
+    [...seat0Cards],
+    [...seat1Cards],
+    [...seat2Cards],
+    [...seat3Cards],
+  ];
+  const targets = [14, 14, 13, 13];
+  for (let s = 0; s < 4; s++) {
+    while (seats[s].length < targets[s]) {
+      seats[s].push(rest.shift()!.id);
+    }
+  }
+  const deck: ReturnType<typeof parseCardId>[] = [];
+  for (let i = 0; i < 14; i++) {
+    for (let s = 0; s < 4; s++) {
+      if (seats[s][i]) deck.push(byId.get(seats[s][i])!);
+    }
+  }
+  return deck;
+}
+
+describe('TeamEngine & Hidden Identity Security', () => {
+  it('assigns BJ and SJ holders as Team A in normal 2v2 and hides identity until FINISHED', () => {
+    const deck = makeRiggedDeck(['S3', 'JOKER_B'], ['JOKER_S'], [], []);
+    let state = createRound({ dealStarter: 0, customDeck: deck });
+    expect(state.trueTeamInfo.mode).toBe('NORMAL_2V2');
+    expect(state.trueTeamInfo.teamA).toEqual([0, 1]);
+    expect(state.trueTeamInfo.teamB).toEqual([2, 3]);
+
+    // Check observations never leak hidden team or opponent hands
+    for (const s of [0, 1, 2, 3] as const) {
+      const obs = getObservation(state, s);
+      expect(obs.publicIdentityState).toBe('HIDDEN');
+      expect(obs.revealedTeams).toBeNull();
+      expect(obs.revealedHands).toBeNull();
+      const json = JSON.stringify(obs);
+      if (s !== 1) expect(json).not.toContain('"JOKER_S"');
+      if (s !== 0) expect(json).not.toContain('"JOKER_B"');
+    }
+
+    // Complete declaration (all pass) -> still hidden
+    for (let i = 0; i < 4; i++) {
+      state = submitDeclaration(state, state.declarationOrder[state.declarationIndex], false);
+    }
+    const obs2 = getObservation(state, 2);
+    expect(obs2.publicIdentityState).toBe('HIDDEN');
+    expect(obs2.revealedTeams).toBeNull();
+  });
+
+  it('handles dual-joker holder staying silent (indistinguishable from 2v2 until end)', () => {
+    const deck = makeRiggedDeck(['S3', 'JOKER_B', 'JOKER_S'], [], [], []);
+    let state = createRound({ dealStarter: 0, customDeck: deck });
+    expect(state.trueTeamInfo.mode).toBe('SILENT_DUAL_JOKER_1V3');
+    expect(state.trueTeamInfo.teamA).toEqual([0]);
+    expect(state.trueTeamInfo.teamB).toEqual([1, 2, 3]);
+
+    for (let i = 0; i < 4; i++) {
+      state = submitDeclaration(state, state.declarationOrder[state.declarationIndex], false);
+    }
+
+    // Other players MUST NOT see that seat 0 is solo
+    for (const s of [1, 2, 3] as const) {
+      const obs = getObservation(state, s);
+      expect(obs.publicIdentityState).toBe('HIDDEN');
+      expect(obs.declaredSeat).toBeNull();
+      expect(obs.revealedTeams).toBeNull();
+      expect(obs.viewerCanPlayFourTwosBomb).toBe(false);
+    }
+    // Even seat 0 cannot play 2222 without declaring
+    expect(getObservation(state, 0).viewerWasDealtDualJokers).toBe(true);
+    expect(getObservation(state, 0).viewerCanPlayFourTwosBomb).toBe(false);
+  });
+
+  it('allows non-joker player to declare 1v3 and restricts 2222 to dual-joker + declared', () => {
+    const deck = makeRiggedDeck(
+      ['S3', 'S2', 'H2', 'C2', 'D2'],
+      ['JOKER_B', 'JOKER_S'],
+      [],
+      [],
+    );
+    let state = createRound({ dealStarter: 0, customDeck: deck });
+    // Seat 0 (no jokers) declares 1v3
+    state = submitDeclaration(state, 0, true);
+    expect(state.phase).toBe('PLAYING');
+    expect(state.trueTeamInfo.mode).toBe('DECLARED_1V3');
+    expect(state.trueTeamInfo.teamA).toEqual([0]);
+    expect(state.trueTeamInfo.teamB).toEqual([1, 2, 3]);
+
+    const obs1 = getObservation(state, 1);
+    expect(obs1.publicIdentityState).toBe('DECLARED_1V3');
+    expect(obs1.declaredSeat).toBe(0);
+    // Opponent hands still hidden!
+    expect(obs1.revealedHands).toBeNull();
+
+    // Seat 0 does NOT have dual jokers, so 2222 is still forbidden
+    expect(() =>
+      submitPlay(state, 0, ['S2', 'H2', 'C2', 'D2']),
+    ).toThrow(/FORBIDDEN_2222/);
+  });
+
+  it('allows 2222 ONLY when player has dual jokers AND declared 1v3', () => {
+    const deck = makeRiggedDeck(
+      ['S3', 'JOKER_B', 'JOKER_S', 'S2', 'H2', 'C2', 'D2'],
+      [],
+      [],
+      [],
+    );
+    let state = createRound({ dealStarter: 0, customDeck: deck });
+    state = submitDeclaration(state, 0, true);
+    expect(getObservation(state, 0).viewerCanPlayFourTwosBomb).toBe(true);
+    state = submitPlay(state, 0, ['S2', 'H2', 'C2', 'D2']);
+    expect(state.currentTrick.winningCombo?.type).toBe('BOMB_2222');
+
+    // Also test Big Joker beating Small Joker in single trick
+    const deck2 = makeRiggedDeck(['S3', 'JOKER_S'], ['JOKER_B'], [], []);
+    let st2 = createRound({ dealStarter: 0, customDeck: deck2 });
+    for (let i = 0; i < 4; i++) {
+      st2 = submitDeclaration(st2, st2.declarationOrder[st2.declarationIndex], false);
+    }
+    st2 = submitPlay(st2, 0, ['JOKER_S']);
+    st2 = submitPlay(st2, 1, ['JOKER_B']);
+    expect(st2.currentTrick.winningCombo?.cards[0].id).toBe('JOKER_B');
+    st2 = submitPass(st2, 2);
+    st2 = submitPass(st2, 3);
+    st2 = submitPass(st2, 0);
+    expect(st2.currentTrick.leader).toBe(1);
+  });
+});

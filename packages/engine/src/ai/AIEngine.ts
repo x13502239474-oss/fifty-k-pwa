@@ -1,0 +1,559 @@
+import { sumCardPoints } from '../CardEngine.js';
+import { evaluateCombo, findAllLegalMoves } from '../HandEvaluator.js';
+import { findClockwiseNextActive } from '../TrickEngine.js';
+import type {
+  AILevel,
+  Card,
+  Combo,
+  PlayerObservation,
+  SeatIndex,
+} from '../types.js';
+import { buildBeliefState } from './BeliefTracker.js';
+import { evaluateDeclaration } from './DeclarationEvaluator.js';
+import { decomposeHand } from './HandDecomposer.js';
+import type { BeliefState, HandPartition } from './types.js';
+
+export type AIAction =
+  | { type: 'PLAY'; cardIds: string[] }
+  | { type: 'PASS' };
+
+function removeCards(hand: readonly Card[], played: readonly Card[]): Card[] {
+  const ids = new Set(played.map((c) => c.id));
+  return hand.filter((c) => !ids.has(c.id));
+}
+
+function getActiveMinOpponentCards(obs: PlayerObservation, belief: BeliefState): number {
+  const opps = ([0, 1, 2, 3] as SeatIndex[]).filter(
+    (s) =>
+      s !== obs.viewerSeat &&
+      obs.players[s].handCount > 0 &&
+      belief.seatBeliefs[s].opponentProb >= 0.45,
+  );
+  const pool =
+    opps.length > 0
+      ? opps
+      : ([0, 1, 2, 3] as SeatIndex[]).filter(
+          (s) => s !== obs.viewerSeat && obs.players[s].handCount > 0,
+        );
+  if (pool.length === 0) return 13;
+  return Math.min(...pool.map((s) => obs.players[s].handCount));
+}
+
+function isBossNormalCombo(combo: Combo, belief: BeliefState): boolean {
+  if (combo.bombTier > 0) return true;
+  if (combo.type === 'SINGLE') {
+    return !belief.unseenCards.some((c) => c.rankValue > combo.mainRank);
+  }
+  if (combo.type === 'PAIR') {
+    const counts = new Map<number, number>();
+    for (const c of belief.unseenCards) {
+      if (c.rankValue <= 14 && c.rankValue > combo.mainRank) {
+        counts.set(c.rankValue, (counts.get(c.rankValue) ?? 0) + 1);
+      }
+    }
+    for (const cnt of counts.values()) {
+      if (cnt >= 2) return false;
+    }
+    return true;
+  }
+  if (combo.type === 'TRIPLE_PLUS_SINGLE' || combo.type === 'TRIPLE_PLUS_PAIR') {
+    const counts = new Map<number, number>();
+    for (const c of belief.unseenCards) {
+      if (c.rankValue <= 14 && c.rankValue > combo.mainRank) {
+        counts.set(c.rankValue, (counts.get(c.rankValue) ?? 0) + 1);
+      }
+    }
+    for (const cnt of counts.values()) {
+      if (cnt >= 3) return false;
+    }
+    return true;
+  }
+  return combo.mainRank >= 13;
+}
+
+function isUnbeatableBomb(combo: Combo, belief: BeliefState): boolean {
+  if (combo.type === 'JOKER_BOMB') return true;
+  if (combo.type === 'BOMB_2222') return !belief.possibleUnseenJokerBomb;
+  if (combo.type === 'BOMB_4') {
+    return (
+      !belief.possibleUnseenJokerBomb &&
+      combo.mainRank >= belief.maxPossibleUnseenBomb4Rank
+    );
+  }
+  if (combo.type === 'REAL_50K') {
+    return (
+      !belief.possibleUnseenJokerBomb &&
+      belief.maxPossibleUnseenBomb4Rank === 0 &&
+      belief.possibleUnseenReal50KSuits === 0
+    );
+  }
+  return false;
+}
+
+/**
+ * Exact fast endgame solver when hand <= 8 cards and AI leads.
+ */
+function findGuaranteedWinLead(
+  hand: readonly Card[],
+  obs: PlayerObservation,
+  belief: BeliefState,
+  depth = 0,
+): Combo | null {
+  if (hand.length === 0 || depth > 4) return null;
+
+  const fullDirect = evaluateCombo(hand, obs.config);
+  if (
+    fullDirect &&
+    (fullDirect.type !== 'BOMB_2222' || obs.viewerCanPlayFourTwosBomb)
+  ) {
+    return fullDirect;
+  }
+
+  if (hand.length > 8) return null;
+
+  const leads = findAllLegalMoves(hand, null, {
+    canPlayFourTwosBomb: obs.viewerCanPlayFourTwosBomb,
+    config: obs.config,
+  });
+
+  leads.sort((a, b) => {
+    if (b.bombTier !== a.bombTier) return b.bombTier - a.bombTier;
+    if (b.cards.length !== a.cards.length) return b.cards.length - a.cards.length;
+    return b.mainRank - a.mainRank;
+  });
+
+  for (const move of leads.slice(0, 14)) {
+    const rem = removeCards(hand, move.cards);
+    if (rem.length === 0) return move;
+
+    const guaranteed =
+      isUnbeatableBomb(move, belief) ||
+      (isBossNormalCombo(move, belief) &&
+        !belief.possibleUnseenJokerBomb &&
+        belief.maxPossibleUnseenBomb4Rank === 0 &&
+        belief.possibleUnseenReal50KSuits === 0);
+
+    if (guaranteed) {
+      const followUp = findGuaranteedWinLead(rem, obs, belief, depth + 1);
+      if (followUp) return move;
+    }
+  }
+  return null;
+}
+
+function estimateHoldLeadProb(
+  move: Combo,
+  obs: PlayerObservation,
+  belief: BeliefState,
+  rng: () => number,
+  samples = 5,
+): number {
+  const otherSeats = ([0, 1, 2, 3] as SeatIndex[]).filter(
+    (s) => s !== obs.viewerSeat && obs.players[s].handCount > 0,
+  );
+  if (otherSeats.length === 0) return 1;
+  if (isUnbeatableBomb(move, belief)) return 1;
+
+  let beatenCount = 0;
+  for (let i = 0; i < samples; i++) {
+    const pool = [...belief.unseenCards];
+    for (let k = pool.length - 1; k > 0; k--) {
+      const j = Math.floor(rng() * (k + 1));
+      const t = pool[k];
+      pool[k] = pool[j];
+      pool[j] = t;
+    }
+    let offset = 0;
+    let beaten = false;
+    for (const s of otherSeats) {
+      const cnt = obs.players[s].handCount;
+      const sampleHand = pool.slice(offset, offset + cnt);
+      offset += cnt;
+      if (belief.seatBeliefs[s].opponentProb >= 0.35) {
+        const responses = findAllLegalMoves(sampleHand, move, {
+          canPlayFourTwosBomb: obs.declaredSeat === s,
+          config: obs.config,
+        });
+        if (responses.length > 0) {
+          beaten = true;
+          break;
+        }
+      }
+    }
+    if (beaten) beatenCount++;
+  }
+
+  return 1 - beatenCount / samples;
+}
+
+function scoreMove(
+  move: Combo,
+  obs: PlayerObservation,
+  before: HandPartition,
+  belief: BeliefState,
+  level: AILevel,
+  rng: () => number,
+): number {
+  const hand = obs.viewerHand;
+  const rem = removeCards(hand, move.cards);
+  const winningSeat = obs.currentTrick.winningSeat;
+  const winningCombo = obs.currentTrick.winningCombo;
+  const isLead = winningCombo === null;
+
+  if (rem.length === 0) {
+    return 10000;
+  }
+
+  // L1 Novice: crude greedy, poor bomb judgment, noisy
+  if (level === 1) {
+    let s = -move.mainRank * 1.4 + move.cards.length * 3.5;
+    if (!isLead && move.bombTier > 0) s += 5;
+    if (isLead && move.bombTier > 0) s -= 6;
+    return s + (rng() - 0.5) * 18;
+  }
+
+  // L2 Beginner: keeps bombs/50Ks for >=15pt tricks, sheds multi-cards first, plays actively without HandDecomposer
+  if (level === 2) {
+    const trickPts = obs.currentTrick.tablePoints + sumCardPoints(move.cards);
+    let s = move.cards.length * 7 - move.mainRank * 1.1;
+    if (move.bombTier > 0) {
+      s -= isLead ? 42 : trickPts >= 15 ? 4 : 34;
+    } else if (!isLead && move.mainRank >= 15 && trickPts < 10) {
+      s -= 10;
+    }
+    if (!isLead && winningSeat !== null && belief.seatBeliefs[winningSeat].hasShownJoker) {
+      const hasJoker = hand.some((c) => c.rank === 'BJ' || c.rank === 'SJ');
+      if (hasJoker && obs.declaredSeat === null) s -= 22;
+    }
+    return s + (rng() - 0.5) * 3;
+  }
+
+  // L3+: Uses HandDecomposer structural delta
+  const after = decomposeHand(rem, obs.viewerCanPlayFourTwosBomb, obs.config);
+  const turnDelta = before.turnCount - after.turnCount;
+  const strengthDelta = after.strengthScore - before.strengthScore;
+  const movePoints = sumCardPoints(move.cards);
+  const trickPoints = obs.currentTrick.tablePoints + movePoints;
+  const minOppCards = getActiveMinOpponentCards(obs, belief);
+
+  let score = turnDelta * 16 + strengthDelta * 0.95;
+  score -= after.leftoverBareTriples * 28;
+
+  // Never break bombs / real 50K for normal plays
+  if (move.bombTier === 0) {
+    if (after.bombs4.length < before.bombs4.length) score -= 50;
+    if (after.real50Ks.length < before.real50Ks.length) score -= 38;
+    if (after.jokerBomb === null && before.jokerBomb !== null) score -= 55;
+  }
+
+  // Bomb conservation
+  if (move.bombTier > 0) {
+    const bombCost = move.bombTier * 15;
+    if (isLead) {
+      score -= bombCost + (rem.length > 4 ? 32 : 4);
+    } else {
+      const danger = minOppCards <= 3 ? 38 : minOppCards <= 5 ? 16 : 0;
+      const ptsValue = trickPoints * (level >= 4 ? 1.45 : 1.25);
+      const beatingBomb = winningCombo.bombTier > 0 ? 12 : 0;
+      score += ptsValue + danger + beatingBomb - bombCost;
+    }
+  }
+
+  // L4/L5 Tribute urgency if 1st place is already taken!
+  let tributeUrgency = 0;
+  if (level >= 4 && obs.finishOrder.length >= 1) {
+    const firstSeat = obs.finishOrder[0];
+    if (belief.seatBeliefs[firstSeat].teammateProb >= 0.65) {
+      // Partner took 1st! Avoiding 4th place is worth a 40-pt net tribute swing!
+      tributeUrgency = 12;
+    } else if (belief.seatBeliefs[firstSeat].opponentProb >= 0.65) {
+      // Opponent took 1st; shedding fast still avoids losing extra trick points & protects partner
+      tributeUrgency = 6;
+    }
+  }
+
+  if (isLead) {
+    if (move.type === 'AIRPLANE_PAIRS' || move.type === 'AIRPLANE_SINGLES') {
+      score += 20;
+    } else if (move.type === 'CONSECUTIVE_PAIRS') {
+      score += 15;
+    } else if (move.type === 'TRIPLE_PLUS_PAIR' || move.type === 'TRIPLE_PLUS_SINGLE') {
+      score += 12;
+    } else if (move.type === 'PAIR') {
+      score += 6;
+    }
+
+    score -= move.mainRank * 1.2;
+    score += tributeUrgency * (move.cards.length >= 2 ? 0.8 : 0.3);
+
+    // L4/L5: Protect 5/10/K from being stolen when leading non-boss combos
+    if (level >= 4 && move.bombTier === 0 && movePoints > 0 && rem.length > 2) {
+      const isBoss = isBossNormalCombo(move, belief);
+      if (!isBoss) {
+        score -= movePoints * 0.75;
+      } else if (level === 5 && move.type !== 'SINGLE') {
+        // Boss triple/pair cleanly banks our own 5/10/K points!
+        score += movePoints * 0.4;
+      }
+    }
+
+    // L4/L5: Save boss singles (2, SJ, BJ) when opponents still have many cards
+    if (level >= 4 && move.type === 'SINGLE' && move.mainRank >= 15 && rem.length > 4) {
+      score -= (move.mainRank - 13) * 6;
+    }
+
+    // L4/L5: Silent dual-joker camouflage
+    if (level >= 4 && belief.viewerLikelySoloSilent) {
+      const isJoker = move.cards.some((c) => c.rank === 'BJ' || c.rank === 'SJ');
+      if (isJoker && rem.length >= 9) {
+        score -= 14;
+      }
+    }
+
+    // L5: Opponent blocking when an opponent has 1 or 2 cards left (avoid feeding their exact card count!)
+    if (level === 5) {
+      for (const s of [0, 1, 2, 3] as SeatIndex[]) {
+        if (s !== obs.viewerSeat && belief.seatBeliefs[s].opponentProb >= 0.55) {
+          const cnt = obs.players[s].handCount;
+          if (cnt === 1 && move.type === 'SINGLE' && !isBossNormalCombo(move, belief)) {
+            score -= 22; // Don't feed a single when opp has 1 card!
+          }
+          if (cnt === 2 && move.type === 'PAIR' && !isBossNormalCombo(move, belief)) {
+            score -= 18;
+          }
+        }
+      }
+
+      // Feed confirmed partner at <= 2 cards
+      if (obs.declaredSeat === null && !belief.viewerLikelySoloSilent) {
+        const nextActive = findClockwiseNextActive(obs.viewerSeat, obs.finishOrder);
+        if (
+          nextActive !== null &&
+          belief.seatBeliefs[nextActive].teammateProb >= 0.9 &&
+          obs.players[nextActive].handCount <= 2 &&
+          rem.length >= 4
+        ) {
+          if (obs.players[nextActive].handCount === 1 && move.type === 'SINGLE' && move.mainRank <= 10) {
+            score += 24;
+          }
+          if (obs.players[nextActive].handCount === 2 && move.type === 'PAIR' && move.mainRank <= 10) {
+            score += 24;
+          }
+        }
+      }
+    }
+  } else {
+    // Following
+    const wSeat = winningSeat!;
+    const wBelief = belief.seatBeliefs[wSeat];
+
+    score += trickPoints * (0.9 + wBelief.opponentProb * 0.65) + tributeUrgency * 0.5;
+
+    // L4/L5: Risk-adjusted point protection when following
+    if (level >= 4 && move.bombTier === 0 && movePoints > 0) {
+      const isBoss = isBossNormalCombo(move, belief);
+      if (!isBoss) {
+        score -= movePoints * 0.65;
+      }
+    }
+
+    // Save high singles (2, SJ, BJ) on 0-pt tricks unless stopping opponent
+    if (move.type === 'SINGLE' && move.mainRank >= 15 && trickPoints === 0 && minOppCards > 5) {
+      score -= (move.mainRank - 13) * (level >= 4 ? 7.5 : 5);
+    }
+
+    // Teammate protection
+    const teammateThresh = level === 3 ? 0.72 : 0.65;
+    if (wBelief.teammateProb >= teammateThresh) {
+      const teammateCount = obs.players[wSeat].handCount;
+      if (teammateCount <= 4) {
+        score -= 42;
+      } else if (winningCombo.mainRank >= 12 || winningCombo.bombTier > 0) {
+        score -= 32;
+      } else {
+        score -= 14;
+      }
+    }
+
+    // Opponent suppression
+    if (level >= 4 && wBelief.opponentProb >= 0.6) {
+      if (obs.players[wSeat].handCount <= 4) {
+        score += 28;
+      }
+      if (trickPoints >= 15) {
+        score += 15;
+      }
+    }
+
+    // L4/L5: Silent dual-joker camouflage
+    if (level >= 4 && belief.viewerLikelySoloSilent) {
+      const isJoker = move.cards.some((c) => c.rank === 'BJ' || c.rank === 'SJ');
+      if (isJoker && trickPoints < 15 && minOppCards > 4) {
+        score -= 15;
+      }
+    }
+  }
+
+  // L5 Expected-Value Tactical Rollout + Remaining Control Conservation
+  if (level === 5 && move.bombTier === 0) {
+    const holdProb = estimateHoldLeadProb(move, obs, belief, rng, 5);
+    const remHasBoss =
+      after.bombCount > 0 ||
+      after.fiftyKCount > 0 ||
+      rem.some((c) => c.rankValue >= 15);
+
+    if (isLead) {
+      // Only push high-holdProb cards on lead if we are 1 move from finishing (turnCount <= 1)
+      // or cleanly dumping a point-bearing combo safely; otherwise prefer saving controls!
+      if (after.turnCount <= 1 && holdProb >= 0.7) {
+        score += 24;
+      } else if (move.mainRank >= 14 && rem.length > 3 && move.cards.length === 1) {
+        score -= 10; // Keep A/2/Jokers as late control!
+      }
+      if (movePoints > 0 && rem.length > 2) {
+        score += holdProb * movePoints * 0.45 - (1 - holdProb) * movePoints * 0.8;
+      }
+    } else {
+      // Following: capture trickPoints * holdProb, penalize losing risked points or burning last control on small pot
+      const expectedPointNet =
+        holdProb * (trickPoints * 0.65) - (1 - holdProb) * movePoints * 0.9;
+      score += expectedPointNet;
+      if (after.turnCount <= 2 && holdProb >= 0.65) {
+        score += 18; // Seize lead to close out!
+      }
+      if (!remHasBoss && trickPoints < 15 && minOppCards > 4 && move.mainRank >= 14) {
+        score -= 12; // Don't spend our last control on a cheap trick
+      }
+    }
+  }
+
+  return score;
+}
+
+export function decideDeclaration(
+  obs: PlayerObservation,
+  level: AILevel,
+  rng: () => number = Math.random,
+): boolean {
+  return evaluateDeclaration(obs, level, rng);
+}
+
+export function decideAction(
+  obs: PlayerObservation,
+  level: AILevel,
+  rng: () => number = Math.random,
+): AIAction {
+  if (obs.phase !== 'PLAYING' || obs.currentTrick.currentTurn !== obs.viewerSeat) {
+    throw new Error('AI called when not its playing turn');
+  }
+
+  const legalMoves = findAllLegalMoves(
+    obs.viewerHand,
+    obs.currentTrick.winningCombo,
+    {
+      canPlayFourTwosBomb: obs.viewerCanPlayFourTwosBomb,
+      config: obs.config,
+    },
+  );
+
+  if (legalMoves.length === 0) {
+    return { type: 'PASS' };
+  }
+
+  const before = decomposeHand(
+    obs.viewerHand,
+    obs.viewerCanPlayFourTwosBomb,
+    obs.config,
+  );
+  const belief = buildBeliefState(obs);
+
+  // L5 exact endgame solver
+  if (
+    level === 5 &&
+    obs.currentTrick.winningCombo === null &&
+    obs.viewerHand.length <= 8
+  ) {
+    const winMove = findGuaranteedWinLead(obs.viewerHand, obs, belief);
+    if (winMove) {
+      return { type: 'PLAY', cardIds: winMove.cards.map((c) => c.id) };
+    }
+  }
+
+  let bestMove: Combo = legalMoves[0];
+  let bestScore = -Infinity;
+
+  if (level === 5) {
+    const pre = legalMoves.map((m) => ({
+      move: m,
+      score: scoreMove(m, obs, before, belief, 4, rng),
+    }));
+    pre.sort((a, b) => b.score - a.score);
+    for (const item of pre.slice(0, 7)) {
+      const fullScore = scoreMove(item.move, obs, before, belief, 5, rng);
+      if (fullScore > bestScore) {
+        bestScore = fullScore;
+        bestMove = item.move;
+      }
+    }
+  } else {
+    for (const m of legalMoves) {
+      const sc = scoreMove(m, obs, before, belief, level, rng);
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestMove = m;
+      }
+    }
+  }
+
+  // Decide whether to PASS when following
+  if (obs.currentTrick.winningCombo !== null) {
+    const winningSeat = obs.currentTrick.winningSeat!;
+    const wBelief = belief.seatBeliefs[winningSeat];
+    const minOppCards = getActiveMinOpponentCards(obs, belief);
+    const trickPts = obs.currentTrick.tablePoints;
+
+    let passScore = 0;
+    if (level === 1) {
+      passScore = rng() < 0.25 ? 6 : -8;
+    } else if (level === 2) {
+      passScore = trickPts >= 10 ? -20 : -12;
+    } else {
+      const isStrongAlly =
+        wBelief.teammateProb >= (level >= 4 ? 0.65 : 0.72);
+      if (isStrongAlly && obs.players[winningSeat].handCount <= 4) {
+        passScore = 28;
+      } else if (isStrongAlly && trickPts < 15) {
+        passScore = 15;
+      } else if (
+        level >= 4 &&
+        isStrongAlly &&
+        isBossNormalCombo(obs.currentTrick.winningCombo, belief)
+      ) {
+        passScore = 24;
+      } else if (minOppCards <= 3 && wBelief.opponentProb > 0.55) {
+        passScore = -30;
+      } else if (trickPts >= 15) {
+        passScore = -10;
+      } else {
+        passScore = 4;
+      }
+    }
+
+    if (bestScore < passScore) {
+      return { type: 'PASS' };
+    }
+  }
+
+  return {
+    type: 'PLAY',
+    cardIds: bestMove.cards.map((c) => c.id),
+  };
+}
+
+export const AIEngine = {
+  decideDeclaration,
+  decideAction,
+  decomposeHand,
+  buildBeliefState,
+  evaluateDeclaration,
+};
