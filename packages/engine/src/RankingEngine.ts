@@ -1,14 +1,19 @@
 import { sumCardPoints } from './CardEngine.js';
-import type { Card, RuleConfig, SeatIndex } from './types.js';
+import type { Card, RuleConfig, SeatIndex, TrueTeamInfo } from './types.js';
 
 export function shouldEndRound(
   finishOrder: readonly SeatIndex[],
   config: RuleConfig,
-  declaredSeat: SeatIndex | null = null,
+  trueTeamInfo?: TrueTeamInfo,
 ): boolean {
-  // In a declared 1v3 match, as soon as the solo declarer finishes, the round ends immediately!
-  if (declaredSeat !== null && finishOrder.includes(declaredSeat)) {
-    return true;
+  // Whenever an entire side has finished all hands (e.g. both players in 2v2,
+  // or the solo / all 3 trio players in 1v3), the opposing side cannot play alone — end immediately!
+  if (trueTeamInfo) {
+    const teamADone = trueTeamInfo.teamA.every((s) => finishOrder.includes(s));
+    const teamBDone = trueTeamInfo.teamB.every((s) => finishOrder.includes(s));
+    if (teamADone || teamBDone) {
+      return true;
+    }
   }
   if (config.endImmediatelyOnThirdFinish) {
     return finishOrder.length >= 3;

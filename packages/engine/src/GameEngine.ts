@@ -247,8 +247,8 @@ export function submitPlay(
     });
   }
 
-  // Check if round ends right now (e.g. declared solo finished, or 3rd player finished)
-  if (shouldEndRound(newFinishOrder, state.config, state.declaredSeat)) {
+  // Check if round ends right now (e.g. an entire team emptied hands, or 3rd player finished)
+  if (shouldEndRound(newFinishOrder, state.config, state.trueTeamInfo)) {
     newCaptured[seat] += newTablePoints;
     newEventLog.push({
       seq: newEventLog.length + 1,

@@ -367,7 +367,14 @@ export function GameTable({
 
         <div className="seat-meta-row">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <span className="card-back-classic" />
+            <span className="card-back-classic">
+              <img
+                src="./cards/BACK.webp"
+                className="card-back-classic-img"
+                alt=""
+                draggable={false}
+              />
+            </span>
             <strong>{p.handCount}张</strong>
           </span>
           <span style={{ color: 'var(--accent-amber-bright)', fontWeight: 700 }}>

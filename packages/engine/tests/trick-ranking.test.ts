@@ -157,4 +157,102 @@ describe('TrickEngine & RankingEngine (接风 + 末游作废 + 100分守恒)', (
     expect(st.settlement!.discardedPoints).toBe(90);
     expect(st.settlement!.teamARaw + st.settlement!.teamBRaw + st.settlement!.discardedPoints).toBe(100);
   });
+
+  it('ends 2v2 immediately when one team sweeps 1st and 2nd place (双方同队双出完立即结束)', () => {
+    const fullIds = createDeck().map((c) => c.id);
+    // Give seat 0 & seat 1 (holding BJ & SJ -> Team A) clean fast hands with no bombs in s2/s3
+    const s0 = ['S3', 'H3', 'S4', 'H4', 'S6', 'H6', 'S7', 'H7', 'S8', 'H8', 'S9', 'H9', 'C9', 'JOKER_B'];
+    const s1 = ['S10', 'H10', 'SJ', 'HJ', 'SQ', 'HQ', 'SK', 'HK', 'SA', 'HA', 'S5', 'H5', 'C5', 'JOKER_S'];
+    const used = new Set([...s0, ...s1]);
+    const rem = fullIds.filter((id) => !used.has(id));
+    const s2 = rem.slice(0, 13);
+    const s3 = rem.slice(13, 26);
+
+    let st = createRound({
+      dealStarter: 0,
+      customDeck: makeExactHandsDeck([s0, s1, s2, s3]),
+    });
+    for (let i = 0; i < 4; i++) {
+      st = submitDeclaration(st, st.declarationOrder[st.declarationIndex], false);
+    }
+    expect(st.trueTeamInfo.mode).toBe('NORMAL_2V2');
+    expect(st.trueTeamInfo.teamA).toEqual([0, 1]);
+
+    // Seat 0 plays 3344 -> passes around
+    st = submitPlay(st, 0, ['S3', 'H3', 'S4', 'H4']);
+    st = submitPass(st, 1);
+    st = submitPass(st, 2);
+    st = submitPass(st, 3);
+    // Seat 0 plays 667788 -> passes around
+    st = submitPlay(st, 0, ['S6', 'H6', 'S7', 'H7', 'S8', 'H8']);
+    st = submitPass(st, 1);
+    st = submitPass(st, 2);
+    st = submitPass(st, 3);
+    // Seat 0 plays 999+BJ -> finishes 1st!
+    st = submitPlay(st, 0, ['S9', 'H9', 'C9', 'JOKER_B']);
+    expect(st.phase).toBe('PLAYING');
+    expect(st.finishOrder).toEqual([0]);
+
+    // Passes around -> Seat 1 takes lead via 接风
+    st = submitPass(st, 1);
+    st = submitPass(st, 2);
+    st = submitPass(st, 3);
+    expect(st.currentTrick.currentTurn).toBe(1);
+
+    // Seat 1 plays 1010JJQQKKAA (10 cards, 40 points) -> passes around
+    st = submitPlay(st, 1, ['S10', 'H10', 'SJ', 'HJ', 'SQ', 'HQ', 'SK', 'HK', 'SA', 'HA']);
+    st = submitPass(st, 2);
+    st = submitPass(st, 3);
+
+    // Seat 1 plays 555 + SJ -> finishes 2nd -> Team A BOTH finished -> IMMEDIATE ROUND END!
+    st = submitPlay(st, 1, ['S5', 'H5', 'C5', 'JOKER_S']);
+    expect(st.phase).toBe('FINISHED');
+    expect(st.finishOrder.slice(0, 2)).toEqual([0, 1]);
+    expect(st.settlement).not.toBeNull();
+    expect(st.settlement!.tributeWinner).toBe('TEAM_A');
+    expect(st.settlement!.tributePoints).toBe(20);
+    expect(
+      st.settlement!.teamARaw +
+        st.settlement!.teamBRaw +
+        st.settlement!.discardedPoints,
+    ).toBe(100);
+  });
+
+  it('ends silent dual-joker 1v3 immediately when solo finishes 1st', () => {
+    const fullIds = createDeck().map((c) => c.id);
+    const s0 = ['S3', 'H3', 'S4', 'H4', 'S6', 'H6', 'S7', 'H7', 'S8', 'H8', 'S9', 'H9', 'JOKER_S', 'JOKER_B'];
+    const used = new Set(s0);
+    const rem = fullIds.filter((id) => !used.has(id));
+    const s1 = rem.slice(0, 14);
+    const s2 = rem.slice(14, 27);
+    const s3 = rem.slice(27, 40);
+
+    let st = createRound({
+      dealStarter: 0,
+      customDeck: makeExactHandsDeck([s0, s1, s2, s3]),
+    });
+    for (let i = 0; i < 4; i++) {
+      st = submitDeclaration(st, st.declarationOrder[st.declarationIndex], false);
+    }
+    expect(st.trueTeamInfo.mode).toBe('SILENT_DUAL_JOKER_1V3');
+
+    st = submitPlay(st, 0, ['S3', 'H3', 'S4', 'H4']);
+    st = submitPass(st, 1);
+    st = submitPass(st, 2);
+    st = submitPass(st, 3);
+    st = submitPlay(st, 0, ['S6', 'H6', 'S7', 'H7', 'S8', 'H8', 'S9', 'H9']);
+    st = submitPass(st, 1);
+    st = submitPass(st, 2);
+    st = submitPass(st, 3);
+    st = submitPlay(st, 0, ['JOKER_S', 'JOKER_B']);
+    expect(st.phase).toBe('FINISHED');
+    expect(st.finishOrder[0]).toBe(0);
+    expect(st.settlement!.multiplier).toBe(1);
+    expect(st.settlement!.tributeWinner).toBe('TEAM_A');
+    expect(
+      st.settlement!.teamARaw +
+        st.settlement!.teamBRaw +
+        st.settlement!.discardedPoints,
+    ).toBe(100);
+  });
 });
