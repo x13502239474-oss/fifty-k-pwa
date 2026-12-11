@@ -13,18 +13,27 @@ import {
   Coins,
   Eye,
   EyeOff,
+  Flag,
   HelpCircle,
   History,
+  ListMusic,
   LogOut,
+  Music,
   Palette,
   RefreshCw,
   RotateCcw,
   Settings,
+  SkipForward,
   Swords,
+  VolumeX,
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import { SoundEngine } from '../audio/SoundEngine.js';
+import {
+  BGM_CATALOG,
+  SoundEngine,
+  type BgmTrack,
+} from '../audio/SoundEngine.js';
 import { formatComboName, getPlaceLabel } from '../services/comboLabel.js';
 import type { HandSortPreset, TabletopTheme } from '../storage/localStore.js';
 import { HandFan } from './HandFan.js';
@@ -55,10 +64,19 @@ interface GameTableProps {
   onChangeSortPreset: (preset: HandSortPreset) => void;
   theme: TabletopTheme;
   onCycleTheme: () => void;
+  bgmEnabled: boolean;
+  bgmTrack: BgmTrack;
+  bgmVolume: number;
+  onChangeBgm: (patch: {
+    bgmEnabled?: boolean;
+    bgmTrack?: BgmTrack;
+    bgmVolume?: number;
+  }) => void;
   turnRemainingSec?: number | null;
   trickHoldSnapshot?: TrickHoldSnapshot | null;
   canDirectRedeal: boolean;
   onRedeal: () => void;
+  onSurrender: () => void;
   onDeclare: (declare: boolean) => void;
   onPlay: (cardIds: string[]) => void;
   onPass: () => void;
@@ -83,10 +101,15 @@ export function GameTable({
   onChangeSortPreset,
   theme,
   onCycleTheme,
+  bgmEnabled,
+  bgmTrack,
+  bgmVolume,
+  onChangeBgm,
   turnRemainingSec,
   trickHoldSnapshot,
   canDirectRedeal,
   onRedeal,
+  onSurrender,
   onDeclare,
   onPlay,
   onPass,
@@ -99,8 +122,22 @@ export function GameTable({
   const [showSpeculation, setShowSpeculation] = useState(false);
   const [showScoreTracker, setShowScoreTracker] = useState(false);
   const [showRoundHistory, setShowRoundHistory] = useState(false);
+  const [showMusicMenu, setShowMusicMenu] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<
+    'SURRENDER' | 'REDEAL' | null
+  >(null);
+  const [activeBgmMeta, setActiveBgmMeta] = useState(() =>
+    SoundEngine.getActiveTrackMeta(),
+  );
   const [fxLabel, setFxLabel] = useState<string | null>(null);
   const [errorTip, setErrorTip] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveBgmMeta(SoundEngine.getActiveTrackMeta());
+    return SoundEngine.subscribeBgmChange(() => {
+      setActiveBgmMeta(SoundEngine.getActiveTrackMeta());
+    });
+  }, [bgmEnabled, bgmTrack]);
 
   const selfSeat = obs.viewerSeat;
   const rightSeat = ((selfSeat + 1) % 4) as SeatIndex;
@@ -144,6 +181,9 @@ export function GameTable({
       SoundEngine.playPass();
     } else if (lastEvent.type === 'TRICK_END' && lastEvent.pointsWon > 0) {
       SoundEngine.playScore();
+    } else if (lastEvent.type === 'SURRENDER') {
+      label = `${seatMetas[lastEvent.seat].nickname} 选择认输`;
+      SoundEngine.playPass();
     }
     if (label && animationsEnabled) {
       setFxLabel(label);
@@ -452,12 +492,33 @@ export function GameTable({
           <span className="pill">第 {obs.roundNumber} 局</span>
           <button
             className="btn btn-ghost btn-sm"
-            onClick={onRedeal}
+            onClick={() => {
+              if (
+                canDirectRedeal &&
+                obs.phase === 'PLAYING' &&
+                obs.eventLog.length > 2
+              ) {
+                setConfirmAction('REDEAL');
+              } else {
+                onRedeal();
+              }
+            }}
             title={canDirectRedeal ? '重新发牌' : '请求房主重发'}
           >
             <RefreshCw size={14} />
             <span style={{ fontSize: 12 }}>重发</span>
           </button>
+          {obs.phase !== 'FINISHED' && !obs.players[selfSeat].finishPlace && (
+            <button
+              className="btn btn-ghost btn-sm"
+              style={{ color: '#fca5a5' }}
+              onClick={() => setConfirmAction('SURRENDER')}
+              title="认输并结束本局"
+            >
+              <Flag size={14} />
+              <span style={{ fontSize: 12 }}>认输</span>
+            </button>
+          )}
         </div>
 
         <div className="table-topbar-center">
@@ -480,6 +541,13 @@ export function GameTable({
         </div>
 
         <div className="table-topbar-right">
+          <button
+            className={`btn btn-sm ${showMusicMenu ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => setShowMusicMenu((v) => !v)}
+            title={`背景音乐：${bgmEnabled ? activeBgmMeta.label : '已静音'}`}
+          >
+            {bgmEnabled ? <Music size={15} /> : <VolumeX size={15} />}
+          </button>
           <button
             className="btn btn-ghost btn-sm"
             onClick={() => setShowRoundHistory(true)}
@@ -732,6 +800,7 @@ export function GameTable({
           )}
 
           <HandFan
+            roundId={obs.roundId}
             hand={obs.viewerHand}
             selectedIds={selectedIds}
             onChangeSelection={setSelectedIds}
@@ -759,6 +828,185 @@ export function GameTable({
           seatMetas={seatMetas}
           onClose={() => setShowRoundHistory(false)}
         />
+      )}
+
+      {showMusicMenu && (
+        <div
+          className="modal-backdrop"
+          style={{ background: 'rgba(6, 10, 18, 0.45)' }}
+          onClick={() => setShowMusicMenu(false)}
+        >
+          <div
+            className="panel"
+            style={{
+              position: 'fixed',
+              top: 'calc(54px + var(--safe-top))',
+              right: 'calc(10px + var(--safe-right))',
+              width: 'min(320px, calc(100vw - 20px))',
+              background: 'rgba(14, 19, 29, 0.97)',
+              borderColor: 'var(--border-amber)',
+              display: 'grid',
+              gap: 10,
+              zIndex: 60,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700 }}>
+                  牌桌背景音乐
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--accent-amber-bright)' }}>
+                  {bgmEnabled
+                    ? `正在播放：${activeBgmMeta.label} · ${activeBgmMeta.mood}`
+                    : '音乐已暂停'}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  className="btn btn-secondary btn-xs"
+                  onClick={() => {
+                    const nextId = SoundEngine.nextTrack();
+                    if (!bgmEnabled) {
+                      onChangeBgm({
+                        bgmEnabled: true,
+                        bgmTrack: bgmTrack === 'playlist' ? 'playlist' : nextId,
+                      });
+                    } else if (bgmTrack !== 'playlist') {
+                      onChangeBgm({ bgmTrack: nextId });
+                    }
+                  }}
+                  title="切换下一首"
+                >
+                  <SkipForward size={13} />
+                  下一首
+                </button>
+                <button
+                  className={`btn btn-xs ${bgmEnabled ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => onChangeBgm({ bgmEnabled: !bgmEnabled })}
+                >
+                  {bgmEnabled ? '关闭' : '开启'}
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <button
+                className={`btn btn-xs ${bgmTrack === 'playlist' ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ width: '100%', justifyContent: 'center' }}
+                onClick={() =>
+                  onChangeBgm({ bgmEnabled: true, bgmTrack: 'playlist' })
+                }
+              >
+                <ListMusic size={13} />
+                全部轮播（6 首曲目自动切换）
+              </button>
+              {BGM_CATALOG.map((track) => (
+                <button
+                  key={track.id}
+                  className={`btn btn-xs ${
+                    bgmTrack === track.id ? 'btn-primary' : 'btn-secondary'
+                  }`}
+                  style={{ flex: '1 1 46%' }}
+                  onClick={() =>
+                    onChangeBgm({ bgmEnabled: true, bgmTrack: track.id })
+                  }
+                >
+                  {track.label}
+                </button>
+              ))}
+            </div>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                fontSize: 11,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <span>音量</span>
+              <input
+                type="range"
+                min={0}
+                max={0.8}
+                step={0.05}
+                value={bgmVolume}
+                onChange={(e) =>
+                  onChangeBgm({ bgmVolume: Number(e.target.value) })
+                }
+                style={{ flex: 1 }}
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
+      {confirmAction && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setConfirmAction(null)}
+        >
+          <div
+            className="modal-card"
+            style={{ maxWidth: 360 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 style={{ margin: '0 0 8px', fontSize: 17 }}>
+              {confirmAction === 'SURRENDER' ? '确认认输结束本局？' : '确认重新发牌？'}
+            </h3>
+            <p
+              style={{
+                margin: '0 0 16px',
+                fontSize: 13,
+                color: 'var(--text-secondary)',
+                lineHeight: 1.55,
+              }}
+            >
+              {confirmAction === 'SURRENDER'
+                ? '认输后本局将立即结算：桌面及未出分牌全归对方，且我方需向对方上供 20 分（主动宣战局净胜分仍×2）。'
+                : '当前对局尚未结束，重新发牌将作废本局进度并重新开始。'}
+            </p>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                className="btn btn-secondary"
+                style={{ flex: 1 }}
+                onClick={() => setConfirmAction(null)}
+              >
+                取消
+              </button>
+              <button
+                className="btn btn-primary"
+                style={{
+                  flex: 1,
+                  background:
+                    confirmAction === 'SURRENDER'
+                      ? 'linear-gradient(135deg, #c23b3b, #962828)'
+                      : undefined,
+                }}
+                onClick={() => {
+                  const action = confirmAction;
+                  setConfirmAction(null);
+                  if (action === 'SURRENDER') {
+                    onSurrender();
+                  } else {
+                    onRedeal();
+                  }
+                }}
+              >
+                {confirmAction === 'SURRENDER' ? '确认认输' : '确认重发'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

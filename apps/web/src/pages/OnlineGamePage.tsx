@@ -7,7 +7,7 @@ import type {
   RoomState,
 } from '@fifty-k/engine';
 import { ArrowLeft, WifiOff } from 'lucide-react';
-import { SoundEngine } from '../audio/SoundEngine.js';
+import { SoundEngine, type BgmTrack } from '../audio/SoundEngine.js';
 import {
   GameTable,
   type SeatMetaDisplay,
@@ -39,6 +39,11 @@ interface OnlineGamePageProps {
   settings: UserSettings;
   onChangeSortPreset: (preset: HandSortPreset) => void;
   onCycleTheme: () => void;
+  onChangeBgm: (patch: {
+    bgmEnabled?: boolean;
+    bgmTrack?: BgmTrack;
+    bgmVolume?: number;
+  }) => void;
   onOpenRules: () => void;
   onOpenSettings: () => void;
   onExit: () => void;
@@ -50,6 +55,7 @@ export function OnlineGamePage({
   settings,
   onChangeSortPreset,
   onCycleTheme,
+  onChangeBgm,
   onOpenRules,
   onOpenSettings,
   onExit,
@@ -459,19 +465,16 @@ export function OnlineGamePage({
         onChangeSortPreset={onChangeSortPreset}
         theme={settings.theme}
         onCycleTheme={onCycleTheme}
+        bgmEnabled={settings.bgmEnabled}
+        bgmTrack={settings.bgmTrack}
+        bgmVolume={settings.bgmVolume}
+        onChangeBgm={onChangeBgm}
         turnRemainingSec={turnRemainingSec}
         trickHoldSnapshot={trickHold}
         canDirectRedeal={isHost}
         onRedeal={async () => {
           if (!socketRef.current) return;
           if (isHost) {
-            if (
-              obs.phase === 'PLAYING' &&
-              obs.eventLog.length > 2 &&
-              !window.confirm('当前对局正在进行，确定要重新发牌吗？')
-            ) {
-              return;
-            }
             const res = await emitWithAck<{ ok: boolean; reason?: string }>(
               socketRef.current,
               'game:redeal',
@@ -484,6 +487,15 @@ export function OnlineGamePage({
             });
             onToast('已向房主发送重发请求');
           }
+        }}
+        onSurrender={async () => {
+          if (!socketRef.current) return;
+          const res = await emitWithAck<{ ok: boolean; reason?: string }>(
+            socketRef.current,
+            'game:surrender',
+            { roomCode: room.roomCode },
+          );
+          if (!res.ok && res.reason) onToast(res.reason);
         }}
         onDeclare={async (declare) => {
           if (!socketRef.current) return;

@@ -74,6 +74,21 @@ export function SettlementModal({
           <span className="pill pill-amber">{modeLabel}</span>
         </div>
 
+        {s.surrenderedSeat !== null && s.surrenderedSeat !== undefined && (
+          <div
+            className="pill pill-crimson"
+            style={{
+              width: '100%',
+              justifyContent: 'center',
+              marginBottom: 10,
+              padding: '6px 10px',
+              fontSize: 12,
+            }}
+          >
+            ⚑ {seatMetas[s.surrenderedSeat].nickname} 选择认输 · 剩余分牌归胜方并上供 20 分结算
+          </div>
+        )}
+
         <div
           className="panel"
           style={{
@@ -112,7 +127,9 @@ export function SettlementModal({
             }}
           >
             <span>
-              末游余分作废：{s.discardedPoints} 分 · 上供：
+              {s.surrenderedSeat !== null && s.surrenderedSeat !== undefined
+                ? '认输提前终局 · 上供：'
+                : `末游余分作废：${s.discardedPoints} 分 · 上供：`}
               {s.tributePoints === 0
                 ? '打平 0 分'
                 : s.tributeWinner === 'TEAM_A'

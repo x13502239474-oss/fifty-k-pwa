@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   calculateSettlement,
+  createDeck,
   DEFAULT_RULE_CONFIG,
+  GameEngine,
   type TrueTeamInfo,
 } from '../src/index.js';
 
@@ -154,5 +156,89 @@ describe('ScoreEngine (Spec 17.3)', () => {
     expect(fourthWin.teamBAfterTribute).toBe(35); // 15 + 20
     expect(fourthWin.finalNetDiffA).toBe(50); // (60 - 35) * 2
     expect(fourthWin.winnerTeam).toBe('TEAM_A');
+  });
+
+  it('settles surrender cleanly across 2v2, declared 1v3, silent dual-joker 1v3, and anti-exploit scenarios', () => {
+    const baseDeck = createDeck();
+    const bj = baseDeck.find((c) => c.rank === 'BJ')!;
+    const sj = baseDeck.find((c) => c.rank === 'SJ')!;
+    const others = baseDeck.filter((c) => c.rank !== 'BJ' && c.rank !== 'SJ');
+
+    // Construct a deck with BJ dealt to seat 0 and SJ dealt to seat 1 (2v2 when dealStarter = 0)
+    const deck2v2 = [...others];
+    deck2v2.splice(0, 0, bj);
+    deck2v2.splice(1, 0, sj);
+    const r2v2 = GameEngine.createRound({
+      roundNumber: 1,
+      dealStarter: 0,
+      customDeck: deck2v2,
+    });
+    expect(r2v2.trueTeamInfo.mode).toBe('NORMAL_2V2');
+    const surSeatA = r2v2.trueTeamInfo.teamA[0];
+    const fin2v2 = GameEngine.submitSurrender(r2v2, surSeatA);
+    expect(fin2v2.phase).toBe('FINISHED');
+    expect(fin2v2.settlement?.surrenderedSeat).toBe(surSeatA);
+    expect(
+      (fin2v2.settlement?.teamARaw ?? 0) +
+        (fin2v2.settlement?.teamBRaw ?? 0) +
+        (fin2v2.settlement?.discardedPoints ?? 0),
+    ).toBe(100);
+    expect(fin2v2.settlement?.multiplier).toBe(1);
+    expect(fin2v2.settlement?.winnerTeam).toBe('TEAM_B');
+    expect(fin2v2.settlement?.finishOrder[3]).toBe(surSeatA);
+    expect(GameEngine.getObservation(fin2v2, 0).revealedTeams).not.toBeNull();
+    expect(() => GameEngine.submitSurrender(fin2v2, 1)).toThrow(/ROUND_ALREADY_FINISHED/);
+
+    // Construct a deck with BOTH jokers dealt to seat 0 (dealStarter = 0 -> indices 0 and 4)
+    const deckDual = [...others];
+    deckDual.splice(0, 0, bj);
+    deckDual.splice(4, 0, sj);
+    const rSilent = GameEngine.createRound({
+      roundNumber: 2,
+      dealStarter: 0,
+      customDeck: deckDual,
+    });
+    expect(rSilent.trueTeamInfo.mode).toBe('SILENT_DUAL_JOKER_1V3');
+    const finSilent = GameEngine.submitSurrender(rSilent, 0);
+    expect(finSilent.settlement?.mode).toBe('SILENT_DUAL_JOKER_1V3');
+    expect(finSilent.settlement?.multiplier).toBe(1);
+    expect(finSilent.settlement?.winnerTeam).toBe('TEAM_B');
+    expect(finSilent.settlement?.teamARaw).toBe(0);
+    expect(finSilent.settlement?.teamBRaw).toBe(100);
+
+    // Declared 1v3 surrender preserves x2 multiplier
+    const declarer = r2v2.declarationOrder[0];
+    const rDeclared = GameEngine.submitDeclaration(r2v2, declarer, true);
+    expect(rDeclared.trueTeamInfo.mode).toBe('DECLARED_1V3');
+    const finDeclared = GameEngine.submitSurrender(rDeclared, declarer);
+    expect(finDeclared.settlement?.multiplier).toBe(2);
+    expect(finDeclared.settlement?.winnerTeam).toBe('TEAM_B');
+    expect(finDeclared.settlement?.finalNetDiffA).toBe(-240);
+
+    // Anti-exploit: remove 85 pts of point cards from hands to simulate 85 already captured by Team A (15 pts left in hands)
+    let stripped = 0;
+    const strippedHands = r2v2.hands.map((hand) =>
+      hand.filter((c) => {
+        if (c.points > 0 && stripped + c.points <= 85) {
+          stripped += c.points;
+          return false;
+        }
+        return true;
+      }),
+    ) as typeof r2v2.hands;
+    const highLeadState = {
+      ...r2v2,
+      phase: 'PLAYING' as const,
+      hands: strippedHands,
+      capturedPoints: [60, 25, 0, 0] as [number, number, number, number],
+    };
+    const finAnti = GameEngine.submitSurrender(highLeadState, r2v2.trueTeamInfo.teamA[0]);
+    expect(finAnti.settlement?.winnerTeam).toBe('TEAM_B');
+    expect(
+      (finAnti.settlement?.teamARaw ?? 0) +
+        (finAnti.settlement?.teamBRaw ?? 0) +
+        (finAnti.settlement?.discardedPoints ?? 0),
+    ).toBe(100);
+    expect((finAnti.settlement?.finalNetDiffA ?? 0) < 0).toBe(true);
   });
 });

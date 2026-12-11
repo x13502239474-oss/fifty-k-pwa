@@ -10,7 +10,61 @@ type SfxKey =
   | 'pass'
   | 'score';
 
-export type BgmTrack = 'jazz-table' | 'midnight-lounge';
+export type BgmTrackId =
+  | 'city-sunshine'
+  | 'shenzhen-night'
+  | 'study-relax'
+  | 'flutey-jazz'
+  | 'night-venice'
+  | 'funky-groove';
+
+export type BgmTrack = 'playlist' | BgmTrackId;
+
+export interface BgmTrackMeta {
+  id: BgmTrackId;
+  label: string;
+  mood: string;
+  path: string;
+}
+
+export const BGM_CATALOG: readonly BgmTrackMeta[] = [
+  {
+    id: 'city-sunshine',
+    label: '都市晴空',
+    mood: '轻快明亮',
+    path: './audio/bgm/city-sunshine.mp3',
+  },
+  {
+    id: 'shenzhen-night',
+    label: '霓虹夜色',
+    mood: '现代都市',
+    path: './audio/bgm/shenzhen-night.mp3',
+  },
+  {
+    id: 'study-relax',
+    label: '午后咖啡',
+    mood: '温暖 Lo-Fi',
+    path: './audio/bgm/study-relax.mp3',
+  },
+  {
+    id: 'flutey-jazz',
+    label: '微风爵士',
+    mood: '灵动轻爵',
+    path: './audio/bgm/flutey-jazz.mp3',
+  },
+  {
+    id: 'night-venice',
+    label: '威尼斯晚风',
+    mood: '浪漫旋律',
+    path: './audio/bgm/night-venice.mp3',
+  },
+  {
+    id: 'funky-groove',
+    label: '动感放克',
+    mood: '活力节拍',
+    path: './audio/bgm/funky-groove.mp3',
+  },
+];
 
 const SFX_PATHS: Record<SfxKey, string> = {
   tap: './audio/sfx/tap.mp3',
@@ -25,10 +79,10 @@ const SFX_PATHS: Record<SfxKey, string> = {
   score: './audio/sfx/score.mp3',
 };
 
-const BGM_PATHS: Record<BgmTrack, string> = {
-  'jazz-table': './audio/bgm/jazz-table.mp3',
-  'midnight-lounge': './audio/bgm/midnight-lounge.mp3',
-};
+export function isValidBgmTrack(value: unknown): value is BgmTrack {
+  if (value === 'playlist') return true;
+  return BGM_CATALOG.some((t) => t.id === value);
+}
 
 class SoundEngineImpl {
   private ctx: AudioContext | null = null;
@@ -39,8 +93,10 @@ class SoundEngineImpl {
 
   private bgmAudio: HTMLAudioElement | null = null;
   private bgmEnabled = true;
-  private bgmTrack: BgmTrack = 'jazz-table';
-  private bgmVolume = 0.25;
+  private bgmTrack: BgmTrack = 'playlist';
+  private bgmVolume = 0.3;
+  private currentPlaylistIndex = 0;
+  private bgmListeners = new Set<() => void>();
   private unlocked = false;
 
   constructor() {
@@ -126,22 +182,82 @@ class SoundEngineImpl {
     this.sfxEnabled = enabled;
   }
 
-  setBgmConfig(config: {
-    enabled: boolean;
-    track: BgmTrack;
-    volume?: number;
-  }): void {
-    const trackChanged = config.track !== this.bgmTrack;
+  setBgmConfig(
+    config: {
+      enabled: boolean;
+      track: BgmTrack;
+      volume?: number;
+    },
+    fromUserAction = false,
+  ): void {
+    const safeTrack: BgmTrack = isValidBgmTrack(config.track)
+      ? config.track
+      : 'playlist';
+    const trackChanged = safeTrack !== this.bgmTrack;
     this.bgmEnabled = config.enabled;
-    this.bgmTrack = config.track;
+    this.bgmTrack = safeTrack;
+    if (safeTrack !== 'playlist') {
+      const idx = BGM_CATALOG.findIndex((t) => t.id === safeTrack);
+      if (idx >= 0) this.currentPlaylistIndex = idx;
+    }
     if (config.volume !== undefined) {
       this.bgmVolume = Math.max(0, Math.min(1, config.volume));
+    }
+    if (fromUserAction) {
+      this.unlocked = true;
+      this.getContext();
     }
     if (trackChanged && this.bgmAudio) {
       this.bgmAudio.pause();
       this.bgmAudio = null;
     }
     this.syncBgmPlayback();
+    this.notifyBgmListeners();
+  }
+
+  subscribeBgmChange(cb: () => void): () => void {
+    this.bgmListeners.add(cb);
+    return () => {
+      this.bgmListeners.delete(cb);
+    };
+  }
+
+  private notifyBgmListeners(): void {
+    for (const cb of this.bgmListeners) {
+      try {
+        cb();
+      } catch {
+        // ignore listener error
+      }
+    }
+  }
+
+  getActiveTrackMeta(): BgmTrackMeta {
+    if (this.bgmTrack === 'playlist') {
+      return BGM_CATALOG[this.currentPlaylistIndex % BGM_CATALOG.length];
+    }
+    return (
+      BGM_CATALOG.find((t) => t.id === this.bgmTrack) ?? BGM_CATALOG[0]
+    );
+  }
+
+  nextTrack(): BgmTrackId {
+    this.unlocked = true;
+    this.getContext();
+    this.currentPlaylistIndex =
+      (this.currentPlaylistIndex + 1) % BGM_CATALOG.length;
+    const nextMeta = BGM_CATALOG[this.currentPlaylistIndex];
+    if (this.bgmTrack !== 'playlist') {
+      this.bgmTrack = nextMeta.id;
+    }
+    if (this.bgmAudio) {
+      this.bgmAudio.pause();
+      this.bgmAudio = null;
+    }
+    this.bgmEnabled = true;
+    this.syncBgmPlayback();
+    this.notifyBgmListeners();
+    return nextMeta.id;
   }
 
   private syncBgmPlayback(): void {
@@ -154,12 +270,28 @@ class SoundEngineImpl {
     }
     if (!this.unlocked) return;
 
+    const activeMeta = this.getActiveTrackMeta();
+    const isPlaylist = this.bgmTrack === 'playlist';
+
     if (!this.bgmAudio) {
-      const audio = new Audio(BGM_PATHS[this.bgmTrack]);
-      audio.loop = true;
+      const audio = new Audio(activeMeta.path);
+      audio.loop = !isPlaylist;
       audio.volume = this.bgmVolume;
+      audio.addEventListener('ended', () => {
+        if (this.bgmTrack === 'playlist' && this.bgmEnabled) {
+          this.currentPlaylistIndex =
+            (this.currentPlaylistIndex + 1) % BGM_CATALOG.length;
+          if (this.bgmAudio) {
+            this.bgmAudio.pause();
+            this.bgmAudio = null;
+          }
+          this.syncBgmPlayback();
+          this.notifyBgmListeners();
+        }
+      });
       this.bgmAudio = audio;
     } else {
+      this.bgmAudio.loop = !isPlaylist;
       this.bgmAudio.volume = this.bgmVolume;
     }
 

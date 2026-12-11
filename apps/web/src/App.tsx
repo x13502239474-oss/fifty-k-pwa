@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { AILevel } from '@fifty-k/engine';
-import { SoundEngine } from './audio/SoundEngine.js';
+import {
+  BGM_CATALOG,
+  SoundEngine,
+  type BgmTrack,
+} from './audio/SoundEngine.js';
 import { HomeScreen } from './components/HomeScreen.js';
 import { RulesModal } from './components/RulesModal.js';
 import { SettingsModal } from './components/SettingsModal.js';
@@ -135,6 +139,48 @@ export function App() {
     updateSettings({ ...settings, defaultSort: preset });
   };
 
+  const handleChangeBgm = (patch: {
+    bgmEnabled?: boolean;
+    bgmTrack?: BgmTrack;
+    bgmVolume?: number;
+  }) => {
+    const next: UserSettings = {
+      ...settings,
+      bgmEnabled: patch.bgmEnabled ?? settings.bgmEnabled,
+      bgmTrack: patch.bgmTrack ?? settings.bgmTrack,
+      bgmVolume: patch.bgmVolume ?? settings.bgmVolume,
+    };
+    setSettings(next);
+    saveSettings(next);
+    SoundEngine.setBgmConfig(
+      {
+        enabled: next.bgmEnabled,
+        track: next.bgmTrack,
+        volume: next.bgmVolume,
+      },
+      true,
+    );
+    if (patch.bgmTrack && patch.bgmTrack !== 'playlist') {
+      const meta = BGM_CATALOG.find((t) => t.id === patch.bgmTrack);
+      if (meta) triggerToast(`已切换音乐：${meta.label}`);
+    } else if (patch.bgmTrack === 'playlist') {
+      triggerToast('已开启 6 首曲目自动轮播');
+    }
+  };
+
+  const handleNextBgmTrack = () => {
+    const nextId = SoundEngine.nextTrack();
+    const meta = BGM_CATALOG.find((t) => t.id === nextId);
+    const nextSettings: UserSettings = {
+      ...settings,
+      bgmEnabled: true,
+      bgmTrack: settings.bgmTrack === 'playlist' ? 'playlist' : nextId,
+    };
+    setSettings(nextSettings);
+    saveSettings(nextSettings);
+    if (meta) triggerToast(`切换曲目：${meta.label}（${meta.mood}）`);
+  };
+
   const exitToHome = () => {
     if (window.location.search.includes('room=')) {
       const cleanUrl = window.location.pathname.replace(/\/room\/.*$/, '/');
@@ -157,15 +203,17 @@ export function App() {
           nickname={nickname}
           theme={settings.theme}
           bgmEnabled={settings.bgmEnabled}
+          bgmTrack={settings.bgmTrack}
           onChangeAiLevel={(lvl: AILevel) =>
             updateSettings({ ...settings, aiLevel: lvl })
           }
           onCycleTheme={handleCycleTheme}
           onToggleBgm={() => {
             const next = !settings.bgmEnabled;
-            updateSettings({ ...settings, bgmEnabled: next });
+            handleChangeBgm({ bgmEnabled: next });
             triggerToast(next ? '已开启牌桌背景音乐' : '已静音背景音乐');
           }}
+          onNextBgm={handleNextBgmTrack}
           onStartOffline={() => setView({ name: 'OFFLINE' })}
           onCreateOnlineRoom={(preset) =>
             setView({ name: 'ONLINE', intent: { mode: 'CREATE', preset } })
@@ -185,6 +233,7 @@ export function App() {
           nickname={nickname}
           onChangeSortPreset={handleChangeSortPreset}
           onCycleTheme={handleCycleTheme}
+          onChangeBgm={handleChangeBgm}
           onOpenRules={() => setShowRules(true)}
           onOpenSettings={() => setShowSettings(true)}
           onExit={exitToHome}
@@ -198,6 +247,7 @@ export function App() {
           settings={settings}
           onChangeSortPreset={handleChangeSortPreset}
           onCycleTheme={handleCycleTheme}
+          onChangeBgm={handleChangeBgm}
           onOpenRules={() => setShowRules(true)}
           onOpenSettings={() => setShowSettings(true)}
           onExit={exitToHome}

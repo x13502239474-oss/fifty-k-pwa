@@ -459,4 +459,73 @@ describe('Authoritative Multiplayer Server (Spec 17.5)', () => {
     const redealtObs = await redealtP;
     expect(redealtObs.observation.phase).toBe('DECLARATION');
   });
+
+  it('allows a live player to surrender via game:surrender, persists replay, and rejects duplicate surrender', async () => {
+    const srv = await createServer({
+      config: { dbPath: ':memory:', serveStaticWeb: false, turnTimeoutMs: 0 },
+      aiStepDelayMs: 25,
+    });
+    await srv.app.listen({ port: 0, host: '127.0.0.1' });
+    const addr = srv.app.server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const c0 = await spawnClient(baseUrl, '房主');
+    const c1 = await spawnClient(baseUrl, '队友B');
+    cleanups.push(async () => {
+      c0.socket.close();
+      c1.socket.close();
+      await srv.close();
+    });
+
+    const createRes = await emitAck<{ ok: boolean; room: { roomCode: string } }>(
+      c0.socket,
+      'room:create',
+      { config: { modePreset: '2H_2AI', aiLevel: 2 } },
+    );
+    const code = createRes.room.roomCode;
+    await emitAck(c1.socket, 'room:join', { roomCode: code });
+    await emitAck(c1.socket, 'room:ready', { roomCode: code, ready: true });
+
+    const startStateP = waitForEvent(c0.socket, 'game:state');
+    const startRes = await emitAck<{ ok: boolean }>(c0.socket, 'room:start', {
+      roomCode: code,
+    });
+    expect(startRes.ok).toBe(true);
+    await startStateP;
+
+    const finishedP = waitForEvent<{ matchId: string }>(
+      c0.socket,
+      'game:finished',
+      5000,
+    );
+    const surRes = await emitAck<{ ok: boolean }>(
+      c0.socket,
+      'game:surrender',
+      { roomCode: code },
+    );
+    expect(surRes.ok).toBe(true);
+
+    const fin = await finishedP;
+    expect(fin.matchId).toBeTruthy();
+    expect(c0.lastObs?.phase).toBe('FINISHED');
+    expect(c0.lastObs?.settlement?.surrenderedSeat).toBe(0);
+
+    const dupSur = await emitAck<{ ok: boolean; code: string }>(
+      c1.socket,
+      'game:surrender',
+      { roomCode: code },
+    );
+    expect(dupSur.ok).toBe(false);
+    expect(dupSur.code).toBe('ROUND_ALREADY_FINISHED');
+
+    const replayRes = await fetch(`${baseUrl}/api/replays/${fin.matchId}`);
+    expect(replayRes.status).toBe(200);
+    const replayBody = (await replayRes.json()) as {
+      replay: { settlement: { surrenderedSeat: number | null; teamARaw: number; teamBRaw: number } };
+    };
+    expect(replayBody.replay.settlement.surrenderedSeat).toBe(0);
+    expect(
+      replayBody.replay.settlement.teamARaw + replayBody.replay.settlement.teamBRaw,
+    ).toBe(100);
+  });
 });

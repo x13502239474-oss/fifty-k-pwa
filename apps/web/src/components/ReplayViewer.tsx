@@ -74,6 +74,8 @@ export function ReplayViewer({
         return `${nicknames[ev.winner]} 收分 +${ev.pointsWon}${ev.windPassed ? '（顺位接风）' : ''} → 下轮领出：${nicknames[ev.nextLeader]}`;
       case 'PLAYER_FINISH':
         return `${nicknames[ev.seat]} 出完手牌，获得${getPlaceLabel(ev.place)}`;
+      case 'SURRENDER':
+        return `${nicknames[ev.seat]} 选择认输，本局提前结束`;
       case 'ROUND_END':
         return `本局结束 · 净胜分 ${ev.settlement.finalNetDiffA}`;
     }

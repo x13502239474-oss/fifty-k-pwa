@@ -425,6 +425,32 @@ export class RoomManager {
     return { ok: true };
   }
 
+  submitSurrender(
+    roomCode: string,
+    playerId: string,
+  ): { ok: true } | { ok: false; code: string; reason: string } {
+    const ctx = this.rooms.get(roomCode.toUpperCase());
+    if (!ctx || !ctx.gameState) {
+      return { ok: false, code: 'NO_ACTIVE_GAME', reason: '当前没有进行中的对局' };
+    }
+    if (ctx.gameState.phase === 'FINISHED') {
+      return { ok: false, code: 'ROUND_ALREADY_FINISHED', reason: '本局已结束，无法认输' };
+    }
+    const seat = this.findPlayerSeat(ctx, playerId);
+    if (seat === null) {
+      return { ok: false, code: 'NOT_IN_ROOM', reason: '你不在当前房间座位中' };
+    }
+    if (ctx.gameState.finishOrder.includes(seat)) {
+      return { ok: false, code: 'PLAYER_ALREADY_FINISHED', reason: '你已出完手牌，无需认输' };
+    }
+
+    this.clearTurnTimers(ctx);
+    ctx.gameState = GameEngine.submitSurrender(ctx.gameState, seat);
+    ctx.actionSeq++;
+    this.afterGameMutation(ctx);
+    return { ok: true };
+  }
+
   private afterGameMutation(ctx: LiveRoomContext): void {
     const gs = ctx.gameState!;
     if (gs.phase === 'FINISHED' && gs.settlement) {

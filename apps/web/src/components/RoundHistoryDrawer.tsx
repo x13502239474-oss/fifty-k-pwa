@@ -147,6 +147,16 @@ export function RoundHistoryDrawer({
                         </div>
                       );
                     }
+                    if (ev.type === 'SURRENDER') {
+                      return (
+                        <div
+                          key={ev.seq}
+                          style={{ fontSize: 12, color: '#f79797', fontWeight: 600 }}
+                        >
+                          ⚑ {seatMetas[ev.seat].nickname} 选择认输，本局提前结束
+                        </div>
+                      );
+                    }
                     if (ev.type === 'TRICK_END') {
                       return (
                         <div

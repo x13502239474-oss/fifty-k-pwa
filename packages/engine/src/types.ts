@@ -151,6 +151,11 @@ export type PlayEvent =
     }
   | {
       seq: number;
+      type: 'SURRENDER';
+      seat: SeatIndex;
+    }
+  | {
+      seq: number;
       type: 'ROUND_END';
       settlement: SettlementResult;
     };
@@ -176,6 +181,7 @@ export interface SettlementResult {
   /** Score delta credited to each seat for career/session ranking */
   seatScoreDeltas: [number, number, number, number];
   winnerTeam: 'TEAM_A' | 'TEAM_B' | 'TIE';
+  surrenderedSeat?: SeatIndex | null;
 }
 
 export interface GameState {

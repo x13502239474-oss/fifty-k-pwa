@@ -248,6 +248,19 @@ export function registerSocketHandlers(
     );
 
     socket.on(
+      'game:surrender',
+      (payload: { roomCode?: string }, ack?: AckFn) => {
+        const code = payload?.roomCode ?? data.roomCode;
+        if (!code || !data.playerId) {
+          replyAck(ack, { ok: false, code: 'UNAUTHORIZED', reason: '未在房间内' });
+          return;
+        }
+        const res = roomManager.submitSurrender(code, data.playerId);
+        replyAck(ack, res);
+      },
+    );
+
+    socket.on(
       'game:next_round',
       (payload: { roomCode?: string }, ack?: AckFn) => {
         const code = payload?.roomCode ?? data.roomCode;

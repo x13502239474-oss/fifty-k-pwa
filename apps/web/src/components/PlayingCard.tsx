@@ -5,6 +5,7 @@ interface PlayingCardProps {
   card: Card;
   selected?: boolean;
   highlightGlow?: boolean;
+  reorderingState?: 'idle' | 'active' | null;
   size?: 'hand' | 'small' | 'mini';
   style?: React.CSSProperties;
   onPointerDown?: (e: React.PointerEvent) => void;
@@ -14,6 +15,7 @@ export function PlayingCard({
   card,
   selected = false,
   highlightGlow = false,
+  reorderingState = null,
   size = 'hand',
   style,
   onPointerDown,
@@ -23,6 +25,8 @@ export function PlayingCard({
     size === 'hand' ? 'hand-size' : size,
     selected ? 'selected' : '',
     highlightGlow ? 'must-s3-glow' : '',
+    reorderingState === 'idle' ? 'reordering-idle' : '',
+    reorderingState === 'active' ? 'reordering-active' : '',
   ]
     .filter(Boolean)
     .join(' ');

@@ -131,5 +131,111 @@ export function calculateSettlement(
     finalNetDiffA,
     seatScoreDeltas,
     winnerTeam,
+    surrenderedSeat: null,
+  };
+}
+
+export interface CalculateSurrenderSettlementInput {
+  trueTeamInfo: TrueTeamInfo;
+  finishOrder: readonly SeatIndex[];
+  capturedBySeat: readonly [number, number, number, number];
+  remainingUnplayedPoints: number;
+  currentTablePoints: number;
+  surrenderedSeat: SeatIndex;
+  config: RuleConfig;
+}
+
+export function calculateSurrenderSettlement(
+  input: CalculateSurrenderSettlementInput,
+): SettlementResult {
+  const {
+    trueTeamInfo,
+    finishOrder,
+    capturedBySeat,
+    remainingUnplayedPoints,
+    currentTablePoints,
+    surrenderedSeat,
+  } = input;
+
+  if (finishOrder.length !== 4) {
+    throw new Error(`finishOrder must have 4 seats, got ${finishOrder.length}`);
+  }
+
+  const { teamA, teamB, mode, declaredSeat, dualJokerSeat } = trueTeamInfo;
+  const surrenderIsA = teamA.includes(surrenderedSeat);
+
+  let teamARaw = 0;
+  let teamBRaw = 0;
+  for (const s of teamA) teamARaw += capturedBySeat[s];
+  for (const s of teamB) teamBRaw += capturedBySeat[s];
+
+  const unclaimed = currentTablePoints + remainingUnplayedPoints;
+  if (surrenderIsA) {
+    teamBRaw += unclaimed;
+  } else {
+    teamARaw += unclaimed;
+  }
+  const discardedPoints = 0;
+
+  const tributeWinner: 'TEAM_A' | 'TEAM_B' = surrenderIsA ? 'TEAM_B' : 'TEAM_A';
+  const tributePoints = 20;
+
+  let teamAAfterTribute =
+    tributeWinner === 'TEAM_A' ? teamARaw + 20 : Math.max(0, teamARaw - 20);
+  let teamBAfterTribute =
+    tributeWinner === 'TEAM_B' ? teamBRaw + 20 : Math.max(0, teamBRaw - 20);
+
+  // Anti-exploit guarantee: surrendering side must strictly lose even if they led in captured points
+  const surrenderNotBehind = surrenderIsA
+    ? teamAAfterTribute >= teamBAfterTribute
+    : teamBAfterTribute >= teamAAfterTribute;
+
+  if (surrenderNotBehind) {
+    teamARaw = surrenderIsA ? 0 : 100;
+    teamBRaw = surrenderIsA ? 100 : 0;
+    teamAAfterTribute = surrenderIsA ? 0 : 120;
+    teamBAfterTribute = surrenderIsA ? 120 : 0;
+  }
+
+  const multiplier: 1 | 2 = mode === 'DECLARED_1V3' ? 2 : 1;
+  const finalNetDiffA = (teamAAfterTribute - teamBAfterTribute) * multiplier;
+
+  const seatScoreDeltas: [number, number, number, number] = [0, 0, 0, 0];
+  for (const s of teamA) {
+    seatScoreDeltas[s] = finalNetDiffA;
+  }
+  for (const s of teamB) {
+    seatScoreDeltas[s] = -finalNetDiffA;
+  }
+
+  const winnerTeam: SettlementResult['winnerTeam'] = surrenderIsA
+    ? 'TEAM_B'
+    : 'TEAM_A';
+
+  return {
+    mode,
+    teamA: [...teamA],
+    teamB: [...teamB],
+    declaredSeat,
+    dualJokerSeat,
+    finishOrder: [...finishOrder],
+    capturedBySeat: [
+      capturedBySeat[0],
+      capturedBySeat[1],
+      capturedBySeat[2],
+      capturedBySeat[3],
+    ],
+    teamARaw,
+    teamBRaw,
+    discardedPoints,
+    tributePoints,
+    tributeWinner,
+    teamAAfterTribute,
+    teamBAfterTribute,
+    multiplier,
+    finalNetDiffA,
+    seatScoreDeltas,
+    winnerTeam,
+    surrenderedSeat,
   };
 }

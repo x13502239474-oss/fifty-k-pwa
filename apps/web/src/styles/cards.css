@@ -43,6 +43,20 @@
     0 4px 10px rgba(0, 0, 0, 0.48);
 }
 
+.poker-card.reordering-idle {
+  cursor: grab;
+  border: 1.5px dashed rgba(226, 180, 98, 0.65);
+}
+
+.poker-card.reordering-active {
+  transform: translateY(-22px) scale(1.06);
+  cursor: grabbing;
+  border: 2px solid var(--accent-amber-bright);
+  box-shadow:
+    0 0 0 3px rgba(226, 180, 98, 0.45),
+    0 14px 28px rgba(0, 0, 0, 0.72);
+}
+
 .poker-card.small {
   width: 44px;
   height: 62px;

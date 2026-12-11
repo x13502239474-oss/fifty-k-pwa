@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpDown,
+  Check,
+  MoveHorizontal,
+} from 'lucide-react';
+import {
   canBeat,
   evaluateCombo,
+  formatCardLabel,
   getSuitOrder,
   sortCardsByRank,
   sortCardsBySuit,
@@ -9,13 +15,13 @@ import {
   type Combo,
   type RuleConfig,
 } from '@fifty-k/engine';
-import { ArrowLeft, ArrowRight, ArrowUpDown, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { SoundEngine } from '../audio/SoundEngine.js';
 import { formatComboName } from '../services/comboLabel.js';
 import type { HandSortPreset } from '../storage/localStore.js';
 import { PlayingCard } from './PlayingCard.js';
 
 interface HandFanProps {
+  roundId: string;
   hand: Card[];
   selectedIds: Set<string>;
   onChangeSelection: (next: Set<string>) => void;
@@ -69,6 +75,7 @@ const SORT_ORDER: HandSortPreset[] = [
 ];
 
 export function HandFan({
+  roundId,
   hand,
   selectedIds,
   onChangeSelection,
@@ -85,9 +92,21 @@ export function HandFan({
   const [customOrderIds, setCustomOrderIds] = useState<string[]>(() =>
     sortHandByPreset(hand, sortPreset).map((c) => c.id),
   );
+  const [reorderMode, setReorderMode] = useState(false);
+  const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
+  const [pickedCardId, setPickedCardId] = useState<string | null>(null);
+
+  const lastRoundIdRef = useRef<string>(roundId);
   const lastPresetRef = useRef<HandSortPreset>(sortPreset);
   const dragModeRef = useRef<'SELECT' | 'DESELECT' | null>(null);
   const touchedDuringDragRef = useRef<Set<string>>(new Set());
+  const dragMovedRef = useRef(false);
+  const reorderStateRef = useRef({
+    reorderMode: false,
+    draggingCardId: null as string | null,
+    pickedCardId: null as string | null,
+  });
+  reorderStateRef.current = { reorderMode, draggingCardId, pickedCardId };
 
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
@@ -95,14 +114,27 @@ export function HandFan({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Re-sync customOrderIds when hand membership changes or preset changes
+  // Reset custom order ONLY on new round/redeal or explicit sort preset change; preserve user order on card plays
   useEffect(() => {
     const handIds = new Set(hand.map((c) => c.id));
-    if (lastPresetRef.current !== sortPreset) {
+    if (lastRoundIdRef.current !== roundId) {
+      lastRoundIdRef.current = roundId;
       lastPresetRef.current = sortPreset;
+      setReorderMode(false);
+      setDraggingCardId(null);
+      setPickedCardId(null);
       setCustomOrderIds(sortHandByPreset(hand, sortPreset).map((c) => c.id));
       return;
     }
+    if (lastPresetRef.current !== sortPreset) {
+      lastPresetRef.current = sortPreset;
+      setReorderMode(false);
+      setDraggingCardId(null);
+      setPickedCardId(null);
+      setCustomOrderIds(sortHandByPreset(hand, sortPreset).map((c) => c.id));
+      return;
+    }
+    setPickedCardId((prev) => (prev && handIds.has(prev) ? prev : null));
     setCustomOrderIds((prev) => {
       const kept = prev.filter((id) => handIds.has(id));
       const keptSet = new Set(kept);
@@ -118,12 +150,53 @@ export function HandFan({
         ...sortHandByPreset(added, sortPreset).map((c) => c.id),
       ];
     });
-  }, [hand, sortPreset]);
+  }, [roundId, hand, sortPreset]);
+
+  // Auto-exit reorder mode when cards are selected externally (e.g., via Hint button)
+  useEffect(() => {
+    if (selectedIds.size > 0 && reorderMode) {
+      setReorderMode(false);
+      setDraggingCardId(null);
+      setPickedCardId(null);
+    }
+  }, [selectedIds.size, reorderMode]);
+
+  const moveCardToIndex = (fromId: string, toId: string) => {
+    if (fromId === toId) return;
+    setCustomOrderIds((prev) => {
+      const fromIdx = prev.indexOf(fromId);
+      const toIdx = prev.indexOf(toId);
+      if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return prev;
+      const arr = [...prev];
+      arr.splice(fromIdx, 1);
+      arr.splice(toIdx, 0, fromId);
+      return arr;
+    });
+    SoundEngine.playTap();
+  };
 
   useEffect(() => {
     const endDrag = () => {
+      const { reorderMode: rm, draggingCardId: dId, pickedCardId: pId } =
+        reorderStateRef.current;
+      if (rm && dId) {
+        if (!dragMovedRef.current) {
+          if (pId === null) {
+            setPickedCardId(dId);
+            SoundEngine.playTap();
+          } else if (pId === dId) {
+            setPickedCardId(null);
+            SoundEngine.playTap();
+          } else {
+            moveCardToIndex(pId, dId);
+            setPickedCardId(null);
+          }
+        }
+        setDraggingCardId(null);
+      }
       dragModeRef.current = null;
       touchedDuringDragRef.current.clear();
+      dragMovedRef.current = false;
     };
     window.addEventListener('pointerup', endDrag);
     window.addEventListener('pointercancel', endDrag);
@@ -185,24 +258,27 @@ export function HandFan({
     mustIncludeSpade3,
   ]);
 
-  const moveSelectedCards = (direction: 'LEFT_STEP' | 'RIGHT_STEP' | 'FAR_LEFT' | 'FAR_RIGHT') => {
-    if (selectedIds.size === 0) return;
+  const moveTargetCards = (
+    targets: Set<string>,
+    direction: 'LEFT_STEP' | 'RIGHT_STEP' | 'FAR_LEFT' | 'FAR_RIGHT',
+  ) => {
+    if (targets.size === 0) return;
     SoundEngine.playTap();
     setCustomOrderIds((prev) => {
       const arr = [...prev];
       if (direction === 'FAR_LEFT') {
-        const sel = arr.filter((id) => selectedIds.has(id));
-        const rest = arr.filter((id) => !selectedIds.has(id));
+        const sel = arr.filter((id) => targets.has(id));
+        const rest = arr.filter((id) => !targets.has(id));
         return [...sel, ...rest];
       }
       if (direction === 'FAR_RIGHT') {
-        const sel = arr.filter((id) => selectedIds.has(id));
-        const rest = arr.filter((id) => !selectedIds.has(id));
+        const sel = arr.filter((id) => targets.has(id));
+        const rest = arr.filter((id) => !targets.has(id));
         return [...rest, ...sel];
       }
       if (direction === 'LEFT_STEP') {
         for (let i = 1; i < arr.length; i++) {
-          if (selectedIds.has(arr[i]) && !selectedIds.has(arr[i - 1])) {
+          if (targets.has(arr[i]) && !targets.has(arr[i - 1])) {
             const tmp = arr[i - 1];
             arr[i - 1] = arr[i];
             arr[i] = tmp;
@@ -212,7 +288,7 @@ export function HandFan({
       }
       // RIGHT_STEP
       for (let i = arr.length - 2; i >= 0; i--) {
-        if (selectedIds.has(arr[i]) && !selectedIds.has(arr[i + 1])) {
+        if (targets.has(arr[i]) && !targets.has(arr[i + 1])) {
           const tmp = arr[i + 1];
           arr[i + 1] = arr[i];
           arr[i] = tmp;
@@ -222,10 +298,28 @@ export function HandFan({
     });
   };
 
+  const enterReorderMode = () => {
+    SoundEngine.playTap();
+    onChangeSelection(new Set());
+    setPickedCardId(null);
+    setDraggingCardId(null);
+    setReorderMode(true);
+  };
+
+  const exitReorderMode = () => {
+    SoundEngine.playTap();
+    setReorderMode(false);
+    setPickedCardId(null);
+    setDraggingCardId(null);
+  };
+
   const cycleSortPreset = () => {
     const idx = SORT_ORDER.indexOf(sortPreset);
     const next = SORT_ORDER[(idx + 1) % SORT_ORDER.length];
     SoundEngine.playTap();
+    setReorderMode(false);
+    setPickedCardId(null);
+    setDraggingCardId(null);
     onChangeSortPreset(next);
     setCustomOrderIds(sortHandByPreset(hand, next).map((c) => c.id));
   };
@@ -262,6 +356,19 @@ export function HandFan({
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
+    if (reorderMode) {
+      if (!draggingCardId) return;
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const cardEl = el?.closest('[data-card-id]') as HTMLElement | null;
+      const cid = cardEl?.dataset.cardId;
+      if (cid && cid !== draggingCardId) {
+        dragMovedRef.current = true;
+        setPickedCardId(null);
+        moveCardToIndex(draggingCardId, cid);
+      }
+      return;
+    }
+
     if (!dragModeRef.current) return;
     const el = document.elementFromPoint(e.clientX, e.clientY);
     const cardEl = el?.closest('[data-card-id]') as HTMLElement | null;
@@ -271,59 +378,87 @@ export function HandFan({
     }
   };
 
+  const pickedCard = pickedCardId
+    ? orderedHand.find((c) => c.id === pickedCardId) ?? null
+    : null;
+  const activeShiftTargets: Set<string> = reorderMode
+    ? pickedCardId
+      ? new Set([pickedCardId])
+      : new Set()
+    : selectedIds;
+
   return (
-    <div className="hand-fan-wrap" onPointerMove={handlePointerMove}>
-      {/* Combo Recognition + Manual Insert & Sort Strip */}
-      <div className="hand-tools-row">
+    <div
+      className={`hand-fan-wrap ${reorderMode ? 'reorder-active' : ''}`}
+      onPointerMove={handlePointerMove}
+    >
+      {/* Combo Recognition + Manual Drag/Insert & Sort Strip */}
+      <div className="hand-tools-row" style={{ flexWrap: 'wrap' }}>
         <div style={{ minHeight: 24, display: 'flex', alignItems: 'center' }}>
-          {selectionStatus && (
-            <div
-              className={`pill ${
-                selectionStatus.valid ? 'pill-emerald' : 'pill-crimson'
-              }`}
-            >
-              {selectionStatus.label}
+          {reorderMode ? (
+            <div className="pill pill-amber" style={{ fontSize: 11 }}>
+              {pickedCard
+                ? `已拿起「${formatCardLabel(pickedCard)}」· 点目标牌插位或直接拖动`
+                : '调序中：按住任意牌左右拖动，或点两张牌换位'}
             </div>
+          ) : (
+            selectionStatus && (
+              <div
+                className={`pill ${
+                  selectionStatus.valid ? 'pill-emerald' : 'pill-crimson'
+                }`}
+              >
+                {selectionStatus.label}
+              </div>
+            )
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          {selectedIds.size > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+          {activeShiftTargets.size > 0 && (
             <>
               <button
                 className="btn btn-ghost btn-xs"
-                onClick={() => moveSelectedCards('FAR_LEFT')}
+                onClick={() => moveTargetCards(activeShiftTargets, 'FAR_LEFT')}
                 title="插到最左"
               >
-                <ChevronsLeft size={13} />
+                最左
               </button>
               <button
                 className="btn btn-ghost btn-xs"
-                onClick={() => moveSelectedCards('LEFT_STEP')}
+                onClick={() => moveTargetCards(activeShiftTargets, 'LEFT_STEP')}
                 title="左移一格"
               >
-                <ArrowLeft size={13} />
+                ←左移
               </button>
               <button
                 className="btn btn-ghost btn-xs"
-                onClick={() => moveSelectedCards('RIGHT_STEP')}
+                onClick={() => moveTargetCards(activeShiftTargets, 'RIGHT_STEP')}
                 title="右移一格"
               >
-                <ArrowRight size={13} />
+                右移→
               </button>
               <button
                 className="btn btn-ghost btn-xs"
-                onClick={() => moveSelectedCards('FAR_RIGHT')}
+                onClick={() => moveTargetCards(activeShiftTargets, 'FAR_RIGHT')}
                 title="插到最右"
               >
-                <ChevronsRight size={13} />
+                最右
               </button>
             </>
           )}
           <button
+            className={`btn btn-xs ${reorderMode ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={reorderMode ? exitReorderMode : enterReorderMode}
+            title="开启/关闭手动拖牌插位"
+          >
+            {reorderMode ? <Check size={12} /> : <MoveHorizontal size={12} />}
+            {reorderMode ? '完成调序' : '手动调序'}
+          </button>
+          <button
             className="btn btn-secondary btn-xs"
             onClick={cycleSortPreset}
-            title="切换理牌顺序"
+            title="切换预设理牌顺序"
           >
             <ArrowUpDown size={12} />
             {SORT_LABELS[sortPreset]}
@@ -334,7 +469,15 @@ export function HandFan({
       {rows.map((rowCards, rIdx) => (
         <div key={rIdx} className="hand-fan-row">
           {rowCards.map((card, cIdx) => {
-            const isSelected = selectedIds.has(card.id);
+            const isSelected = !reorderMode && selectedIds.has(card.id);
+            const isActiveReorder =
+              reorderMode &&
+              (draggingCardId === card.id || pickedCardId === card.id);
+            const reorderingState = reorderMode
+              ? isActiveReorder
+                ? 'active'
+                : 'idle'
+              : null;
             const s3Highlight = mustIncludeSpade3 && card.id === 'S3';
             return (
               <PlayingCard
@@ -342,13 +485,19 @@ export function HandFan({
                 card={card}
                 selected={isSelected}
                 highlightGlow={s3Highlight}
+                reorderingState={reorderingState}
                 size="hand"
                 style={{
                   marginLeft: computeMarginLeft(rowCards.length, cIdx),
-                  zIndex: cIdx + (isSelected ? 30 : 1),
+                  zIndex: cIdx + (isSelected || isActiveReorder ? 30 : 1),
                 }}
                 onPointerDown={(e) => {
                   e.preventDefault();
+                  if (reorderMode) {
+                    dragMovedRef.current = false;
+                    setDraggingCardId(card.id);
+                    return;
+                  }
                   const mode = isSelected ? 'DESELECT' : 'SELECT';
                   dragModeRef.current = mode;
                   touchedDuringDragRef.current.clear();

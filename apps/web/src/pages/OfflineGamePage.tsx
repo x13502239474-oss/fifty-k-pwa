@@ -6,7 +6,7 @@ import {
   type ReplayRecord,
   type SeatIndex,
 } from '@fifty-k/engine';
-import { SoundEngine } from '../audio/SoundEngine.js';
+import { SoundEngine, type BgmTrack } from '../audio/SoundEngine.js';
 import {
   GameTable,
   type SeatMetaDisplay,
@@ -26,6 +26,11 @@ interface OfflineGamePageProps {
   nickname: string;
   onChangeSortPreset: (preset: HandSortPreset) => void;
   onCycleTheme: () => void;
+  onChangeBgm: (patch: {
+    bgmEnabled?: boolean;
+    bgmTrack?: BgmTrack;
+    bgmVolume?: number;
+  }) => void;
   onOpenRules: () => void;
   onOpenSettings: () => void;
   onExit: () => void;
@@ -37,6 +42,7 @@ export function OfflineGamePage({
   nickname,
   onChangeSortPreset,
   onCycleTheme,
+  onChangeBgm,
   onOpenRules,
   onOpenSettings,
   onExit,
@@ -213,13 +219,6 @@ export function OfflineGamePage({
   };
 
   const handleRedeal = () => {
-    if (
-      gameState.phase === 'PLAYING' &&
-      gameState.eventLog.length > 2 &&
-      !window.confirm('当前对局正在进行，确定要重新发牌吗？')
-    ) {
-      return;
-    }
     setTrickHold(null);
     setShowReplay(false);
     setGameState((prev) =>
@@ -230,6 +229,18 @@ export function OfflineGamePage({
       }),
     );
     onToast('已重新发牌');
+  };
+
+  const handleSurrender = () => {
+    try {
+      setTrickHold(null);
+      setGameState((prev) => {
+        if (prev.phase === 'FINISHED') return prev;
+        return GameEngine.submitSurrender(prev, viewerSeat);
+      });
+    } catch (e) {
+      onToast((e as Error).message);
+    }
   };
 
   const handleNextRound = () => {
@@ -260,9 +271,14 @@ export function OfflineGamePage({
         onChangeSortPreset={onChangeSortPreset}
         theme={settings.theme}
         onCycleTheme={onCycleTheme}
+        bgmEnabled={settings.bgmEnabled}
+        bgmTrack={settings.bgmTrack}
+        bgmVolume={settings.bgmVolume}
+        onChangeBgm={onChangeBgm}
         trickHoldSnapshot={trickHold}
         canDirectRedeal={true}
         onRedeal={handleRedeal}
+        onSurrender={handleSurrender}
         onDeclare={handleDeclare}
         onPlay={handlePlay}
         onPass={handlePass}

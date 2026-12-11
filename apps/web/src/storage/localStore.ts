@@ -5,7 +5,10 @@ import {
   type RuleConfig,
   type SeatIndex,
 } from '@fifty-k/engine';
-import type { BgmTrack } from '../audio/SoundEngine.js';
+import {
+  isValidBgmTrack,
+  type BgmTrack,
+} from '../audio/SoundEngine.js';
 
 export type TabletopTheme =
   | 'starry'
@@ -96,11 +99,14 @@ export function loadSettings(): UserSettings {
             : parsed.defaultSort === 'COMBO_GROUP'
               ? 'COMBO_GROUP'
               : 'RANK_DESC';
+      const bgmTrack: BgmTrack = isValidBgmTrack(parsed.bgmTrack)
+        ? parsed.bgmTrack
+        : 'playlist';
       return {
         soundEnabled: parsed.soundEnabled ?? true,
         bgmEnabled: parsed.bgmEnabled ?? true,
-        bgmTrack: parsed.bgmTrack ?? 'jazz-table',
-        bgmVolume: parsed.bgmVolume ?? 0.25,
+        bgmTrack,
+        bgmVolume: parsed.bgmVolume ?? 0.3,
         animationsEnabled: parsed.animationsEnabled ?? true,
         defaultSort: sortVal,
         aiLevel: parsed.aiLevel ?? 3,
@@ -119,8 +125,8 @@ export function loadSettings(): UserSettings {
   return {
     soundEnabled: true,
     bgmEnabled: true,
-    bgmTrack: 'jazz-table',
-    bgmVolume: 0.25,
+    bgmTrack: 'playlist',
+    bgmVolume: 0.3,
     animationsEnabled: true,
     defaultSort: 'RANK_DESC',
     aiLevel: 3,

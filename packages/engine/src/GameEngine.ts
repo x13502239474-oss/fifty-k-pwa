@@ -8,7 +8,10 @@ import {
   computeRemainingUnplayedPoints,
   shouldEndRound,
 } from './RankingEngine.js';
-import { calculateSettlement } from './ScoreEngine.js';
+import {
+  calculateSettlement,
+  calculateSurrenderSettlement,
+} from './ScoreEngine.js';
 import {
   buildPlayerObservation,
   resolveTrueTeams,
@@ -388,6 +391,76 @@ export function submitPass(state: GameState, seat: SeatIndex): GameState {
   };
 }
 
+export function submitSurrender(state: GameState, seat: SeatIndex): GameState {
+  if (state.phase === 'FINISHED') {
+    throw new Error('ROUND_ALREADY_FINISHED: 本局已结束，无法认输');
+  }
+  if (state.finishOrder.includes(seat)) {
+    throw new Error('PLAYER_ALREADY_FINISHED: 你已出完手牌，无需认输');
+  }
+
+  const fullFinishOrder: SeatIndex[] = [...state.finishOrder];
+  const surrenderIsA = state.trueTeamInfo.teamA.includes(seat);
+  const opposingTeam = surrenderIsA
+    ? state.trueTeamInfo.teamB
+    : state.trueTeamInfo.teamA;
+  const surrenderingTeam = surrenderIsA
+    ? state.trueTeamInfo.teamA
+    : state.trueTeamInfo.teamB;
+
+  const unfinishedOpponents = opposingTeam
+    .filter((s) => !fullFinishOrder.includes(s))
+    .sort((a, b) => state.hands[a].length - state.hands[b].length || a - b);
+  for (const s of unfinishedOpponents) {
+    fullFinishOrder.push(s);
+  }
+
+  const unfinishedAllies = surrenderingTeam
+    .filter((s) => s !== seat && !fullFinishOrder.includes(s))
+    .sort((a, b) => state.hands[a].length - state.hands[b].length || a - b);
+  for (const s of unfinishedAllies) {
+    fullFinishOrder.push(s);
+  }
+
+  fullFinishOrder.push(seat);
+
+  const eventLogWithSurrender: GameState['eventLog'] = [
+    ...state.eventLog,
+    {
+      seq: state.eventLog.length + 1,
+      type: 'SURRENDER' as const,
+      seat,
+    },
+  ];
+
+  const settlement = calculateSurrenderSettlement({
+    trueTeamInfo: state.trueTeamInfo,
+    finishOrder: fullFinishOrder,
+    capturedBySeat: state.capturedPoints,
+    remainingUnplayedPoints: computeRemainingUnplayedPoints(state.hands),
+    currentTablePoints: state.currentTrick.tablePoints,
+    surrenderedSeat: seat,
+    config: state.config,
+  });
+
+  const finalLog: GameState['eventLog'] = [
+    ...eventLogWithSurrender,
+    {
+      seq: eventLogWithSurrender.length + 1,
+      type: 'ROUND_END' as const,
+      settlement,
+    },
+  ];
+
+  return {
+    ...state,
+    phase: 'FINISHED',
+    finishOrder: fullFinishOrder,
+    eventLog: finalLog,
+    settlement,
+  };
+}
+
 export function getObservation(
   state: GameState,
   viewerSeat: SeatIndex,
@@ -433,6 +506,7 @@ export const GameEngine = {
   submitDeclaration,
   submitPlay,
   submitPass,
+  submitSurrender,
   validatePlay,
   validatePass,
   getObservation,

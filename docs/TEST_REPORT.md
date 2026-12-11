@@ -1,6 +1,6 @@
 # 自动化测试与五级 AI 压测报告
 
-执行时间：2026-12-11（全队出完即刻终局修复 + 55 张高清印刷扑克牌面集成后最终实测）
+执行时间：2026-12-11（认输模式、实时拖拽手动理牌与 6 首 CC0 多风格背景音乐集成后最终实测）
 
 ## 1. 全工作区构建与单元测试
 
@@ -8,16 +8,18 @@
 |---|---|---|---|
 | `@fifty-k/engine` | `npm run build --workspace=@fifty-k/engine` | 通过 | - |
 | `@fifty-k/server` | `npm run build --workspace=@fifty-k/server` | 通过 | - |
-| `@fifty-k/web` | `tsc -p tsconfig.json && vite build` | 通过（83 条 PWA 预缓存资源含 55 张高清扑克 `.webp` 与 MP3 音效/BGM，1866.99 KiB） | 1.77s |
-| `@fifty-k/engine` | 8 个测试文件（30 个测试用例） | **30/30 全部通过** | 2.35s |
-| `@fifty-k/server` | `tests/multiplayer.test.ts`（3 个集成测试） | **3/3 全部通过** | 2.04s |
+| `@fifty-k/web` | `tsc -p tsconfig.json && vite build` | 通过（81 条 PWA 预缓存资源含 55 张高清扑克 `.webp` 与 10 条真实音效；6 首 BGM MP3 采用 Workbox `CacheFirst` 运行时缓存，1128.51 KiB） | 1.98s |
+| `@fifty-k/engine` | 8 个测试文件（31 个测试用例） | **31/31 全部通过** | 2.27s |
+| `@fifty-k/server` | `tests/multiplayer.test.ts`（4 个集成测试） | **4/4 全部通过** | 1.59s |
 
 ### 新增核心规则验证
 
+- **认输机制与防刷分结算（`score.test.ts` / `multiplayer.test.ts`）**：
+  - 验证 **2 打 2、主动宣战 1 打 3（`×2`）与双王静默 1 打 3（`×1`）** 下的认输即刻终局、真实阵营揭晓、未出分牌归胜方与上供 20 分计算，满足 `100` 分守恒；验证高抓分认输防刷分兜底及服务端 `game:surrender` 联机结算与重复认输拦截。
 - **任意整队出完即刻终局（`trick-ranking.test.ts`）**：
   - 验证 **2 打 2 同队包揽前二（双扣）** 时，`phase` 立刻转为 `FINISHED`，其余未出完玩家手中分牌直接作废，胜方收取 `+20` 上供，满足 `teamARaw + teamBRaw + discardedPoints === 100`。
   - 验证 **双王静默 1 打 3** 与 **主动宣战 1 打 3** 中只要独狼玩家出完手中所有牌即立刻终局，绝不让同阵营余下成员继续空转刷分。
-- **扑克牌与发牌 / 牌型 / 身份隔离 / AI 纪律 / 联机服务端**：全部 30 条引擎单测与 3 条服务端集成测试 100% 通过。
+- **扑克牌与发牌 / 牌型 / 身份隔离 / AI 纪律 / 联机服务端**：全部 31 条引擎单测与 4 条服务端集成测试 100% 通过。
 
 ## 2. 五级 AI 配对复式压测（Paired Duplicate Deals）
 

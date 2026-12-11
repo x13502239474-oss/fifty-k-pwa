@@ -1,6 +1,10 @@
 import type { AILevel } from '@fifty-k/engine';
-import { X } from 'lucide-react';
-import type { BgmTrack } from '../audio/SoundEngine.js';
+import { SkipForward, X } from 'lucide-react';
+import {
+  BGM_CATALOG,
+  SoundEngine,
+  type BgmTrack,
+} from '../audio/SoundEngine.js';
 import { getAiLevelLabel } from '../services/comboLabel.js';
 import type {
   HandSortPreset,
@@ -188,26 +192,50 @@ export function SettingsModal({
 
             {settings.bgmEnabled && (
               <>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {(
-                    [
-                      ['jazz-table', '爵士牌桌'],
-                      ['midnight-lounge', '午夜酒廊'],
-                    ] as [BgmTrack, string][]
-                  ).map(([track, label]) => (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    className={`btn btn-sm ${
+                      settings.bgmTrack === 'playlist'
+                        ? 'btn-primary'
+                        : 'btn-secondary'
+                    }`}
+                    style={{ flex: '1 1 65%' }}
+                    onClick={() =>
+                      onUpdateSettings({ ...settings, bgmTrack: 'playlist' })
+                    }
+                  >
+                    全部轮播（6 首曲目自动切换）
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    style={{ flex: '1 1 28%' }}
+                    onClick={() => {
+                      const nextId = SoundEngine.nextTrack();
+                      onUpdateSettings({
+                        ...settings,
+                        bgmEnabled: true,
+                        bgmTrack:
+                          settings.bgmTrack === 'playlist' ? 'playlist' : nextId,
+                      });
+                    }}
+                  >
+                    <SkipForward size={14} />
+                    切下一首
+                  </button>
+                  {BGM_CATALOG.map((track) => (
                     <button
-                      key={track}
+                      key={track.id}
                       className={`btn btn-sm ${
-                        settings.bgmTrack === track
+                        settings.bgmTrack === track.id
                           ? 'btn-primary'
                           : 'btn-secondary'
                       }`}
-                      style={{ flex: 1 }}
+                      style={{ flex: '1 1 46%' }}
                       onClick={() =>
-                        onUpdateSettings({ ...settings, bgmTrack: track })
+                        onUpdateSettings({ ...settings, bgmTrack: track.id })
                       }
                     >
-                      {label}
+                      {track.label} · {track.mood}
                     </button>
                   ))}
                 </div>

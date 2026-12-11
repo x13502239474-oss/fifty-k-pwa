@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { AILevel } from '@fifty-k/engine';
 import {
   BarChart3,
@@ -8,9 +8,11 @@ import {
   Play,
   PlusSquare,
   Settings,
+  SkipForward,
   Users,
   VolumeX,
 } from 'lucide-react';
+import { SoundEngine, type BgmTrack } from '../audio/SoundEngine.js';
 import { getAiLevelLabel } from '../services/comboLabel.js';
 import type { TabletopTheme } from '../storage/localStore.js';
 
@@ -19,9 +21,11 @@ interface HomeScreenProps {
   nickname: string;
   theme: TabletopTheme;
   bgmEnabled: boolean;
+  bgmTrack: BgmTrack;
   onChangeAiLevel: (lvl: AILevel) => void;
   onCycleTheme: () => void;
   onToggleBgm: () => void;
+  onNextBgm: () => void;
   onStartOffline: () => void;
   onCreateOnlineRoom: (preset: '4H' | '2H_2AI' | '3H_1AI') => void;
   onJoinOnlineRoom: (code: string) => void;
@@ -43,9 +47,11 @@ export function HomeScreen({
   nickname,
   theme,
   bgmEnabled,
+  bgmTrack,
   onChangeAiLevel,
   onCycleTheme,
   onToggleBgm,
+  onNextBgm,
   onStartOffline,
   onCreateOnlineRoom,
   onJoinOnlineRoom,
@@ -54,6 +60,16 @@ export function HomeScreen({
   onOpenSettings,
 }: HomeScreenProps) {
   const [joinCode, setJoinCode] = useState('');
+  const [activeTrackMeta, setActiveTrackMeta] = useState(() =>
+    SoundEngine.getActiveTrackMeta(),
+  );
+
+  useEffect(() => {
+    setActiveTrackMeta(SoundEngine.getActiveTrackMeta());
+    return SoundEngine.subscribeBgmChange(() => {
+      setActiveTrackMeta(SoundEngine.getActiveTrackMeta());
+    });
+  }, [bgmEnabled, bgmTrack]);
 
   return (
     <div className="scroll-screen" style={{ position: 'relative', zIndex: 2 }}>
@@ -101,13 +117,21 @@ export function HomeScreen({
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             <button
               className="btn btn-ghost btn-sm"
               onClick={onToggleBgm}
-              title={bgmEnabled ? '关闭背景音乐' : '开启背景音乐'}
+              title={bgmEnabled ? '静音背景音乐' : '开启背景音乐'}
             >
               {bgmEnabled ? <Music size={16} /> : <VolumeX size={16} />}
+            </button>
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={onNextBgm}
+              title={`切换下一首背景音乐（当前：${activeTrackMeta.label}）`}
+            >
+              <SkipForward size={15} />
+              <span style={{ fontSize: 11 }}>{activeTrackMeta.label}</span>
             </button>
             <button
               className="btn btn-ghost btn-sm"
