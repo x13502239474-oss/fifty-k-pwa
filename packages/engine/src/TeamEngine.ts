@@ -1,9 +1,12 @@
 import type {
   Card,
   GameState,
+  PlayedScoreCardEntry,
   PlayerObservation,
   SeatIndex,
+  SeatRoleTag,
   TrueTeamInfo,
+  ViewerKnownTeams,
 } from './types.js';
 
 export function resolveTrueTeams(
@@ -74,6 +77,140 @@ export function canSeatPlayFourTwosBomb(state: GameState, seat: SeatIndex): bool
   return true;
 }
 
+function computePublicPlayedJokers(state: GameState): {
+  bigJokerBy: SeatIndex | null;
+  smallJokerBy: SeatIndex | null;
+} {
+  let bigJokerBy: SeatIndex | null = null;
+  let smallJokerBy: SeatIndex | null = null;
+  for (const ev of state.eventLog) {
+    if (ev.type === 'PLAY') {
+      if (ev.combo.cards.some((c) => c.rank === 'BJ')) bigJokerBy = ev.seat;
+      if (ev.combo.cards.some((c) => c.rank === 'SJ')) smallJokerBy = ev.seat;
+    }
+  }
+  return { bigJokerBy, smallJokerBy };
+}
+
+function computeViewerKnownTeams(
+  state: GameState,
+  viewerSeat: SeatIndex,
+  publicPlayedJokers: { bigJokerBy: SeatIndex | null; smallJokerBy: SeatIndex | null },
+): ViewerKnownTeams {
+  const roles: [SeatRoleTag, SeatRoleTag, SeatRoleTag, SeatRoleTag] = [
+    'UNKNOWN',
+    'UNKNOWN',
+    'UNKNOWN',
+    'UNKNOWN',
+  ];
+
+  // 1. Declared 1v3: publicly known immediately
+  if (state.declaredSeat !== null) {
+    const d = state.declaredSeat;
+    for (let s = 0; s < 4; s++) {
+      const seat = s as SeatIndex;
+      if (seat === d) {
+        roles[seat] = viewerSeat === d ? 'SELF_SOLO' : 'SOLO_ENEMY';
+      } else {
+        roles[seat] = viewerSeat === d ? 'OPPONENT' : 'TEAMMATE';
+      }
+    }
+    return { status: 'DECLARED_1V3', knownRoleBySeat: roles };
+  }
+
+  const { bigJokerBy, smallJokerBy } = publicPlayedJokers;
+  const viewerHand = state.hands[viewerSeat];
+  const viewerHasBJInHand = viewerHand.some((c) => c.rank === 'BJ');
+  const viewerHasSJInHand = viewerHand.some((c) => c.rank === 'SJ');
+  const viewerDealtBJ = viewerHasBJInHand || bigJokerBy === viewerSeat;
+  const viewerDealtSJ = viewerHasSJInHand || smallJokerBy === viewerSeat;
+
+  // 2. Both jokers have been publicly played (or game finished -> full reveal)
+  if (
+    state.phase === 'FINISHED' ||
+    (bigJokerBy !== null && smallJokerBy !== null)
+  ) {
+    const bjSeat =
+      state.phase === 'FINISHED' ? state.trueTeamInfo.bigJokerHolder : bigJokerBy!;
+    const sjSeat =
+      state.phase === 'FINISHED' ? state.trueTeamInfo.smallJokerHolder : smallJokerBy!;
+    if (bjSeat === sjSeat) {
+      for (let s = 0; s < 4; s++) {
+        const seat = s as SeatIndex;
+        if (seat === bjSeat) {
+          roles[seat] = viewerSeat === bjSeat ? 'SELF_SOLO' : 'SOLO_ENEMY';
+        } else {
+          roles[seat] = viewerSeat === bjSeat ? 'OPPONENT' : 'TEAMMATE';
+        }
+      }
+    } else {
+      const viewerIsJokerTeam = viewerSeat === bjSeat || viewerSeat === sjSeat;
+      for (let s = 0; s < 4; s++) {
+        const seat = s as SeatIndex;
+        const seatIsJokerTeam = seat === bjSeat || seat === sjSeat;
+        roles[seat] =
+          seatIsJokerTeam === viewerIsJokerTeam ? 'TEAMMATE' : 'OPPONENT';
+      }
+    }
+    return { status: 'ALL_REVEALED', knownRoleBySeat: roles };
+  }
+
+  // 3. Viewer holds/played one joker and saw a DIFFERENT player play the other joker
+  const viewerOnlyOneJoker = viewerDealtBJ !== viewerDealtSJ;
+  if (viewerOnlyOneJoker) {
+    const partnerJokerSeat = viewerDealtBJ ? smallJokerBy : bigJokerBy;
+    if (partnerJokerSeat !== null && partnerJokerSeat !== viewerSeat) {
+      for (let s = 0; s < 4; s++) {
+        const seat = s as SeatIndex;
+        roles[seat] =
+          seat === viewerSeat || seat === partnerJokerSeat
+            ? 'TEAMMATE'
+            : 'OPPONENT';
+      }
+      return { status: 'PARTNER_CONFIRMED', knownRoleBySeat: roles };
+    }
+  }
+
+  // 4. One joker has been played publicly (viewer doesn't hold the other or it was viewer's own joker)
+  if (bigJokerBy !== null || smallJokerBy !== null) {
+    const shownSeat = (bigJokerBy ?? smallJokerBy)!;
+    roles[shownSeat] = 'JOKER_HOLDER';
+    return { status: 'ONE_JOKER_SHOWN', knownRoleBySeat: roles };
+  }
+
+  return { status: 'HIDDEN', knownRoleBySeat: roles };
+}
+
+function computePlayedScoreCards(state: GameState): PlayedScoreCardEntry[] {
+  const entries: PlayedScoreCardEntry[] = [];
+  let trickNumber = 1;
+  let pendingInTrick: PlayedScoreCardEntry[] = [];
+
+  for (const ev of state.eventLog) {
+    if (ev.type === 'PLAY') {
+      for (const c of ev.combo.cards) {
+        if (c.points > 0) {
+          const item: PlayedScoreCardEntry = {
+            card: { ...c },
+            playedBy: ev.seat,
+            capturedBy: null,
+            trickNumber,
+          };
+          entries.push(item);
+          pendingInTrick.push(item);
+        }
+      }
+    } else if (ev.type === 'TRICK_END') {
+      for (const item of pendingInTrick) {
+        item.capturedBy = ev.winner;
+      }
+      pendingInTrick = [];
+      trickNumber++;
+    }
+  }
+  return entries;
+}
+
 export function buildPlayerObservation(
   state: GameState,
   viewerSeat: SeatIndex,
@@ -84,6 +221,12 @@ export function buildPlayerObservation(
     viewerInitial.some((c) => c.rank === 'SJ');
 
   const isFinished = state.phase === 'FINISHED';
+  const publicPlayedJokers = computePublicPlayedJokers(state);
+  const viewerKnownTeams = computeViewerKnownTeams(
+    state,
+    viewerSeat,
+    publicPlayedJokers,
+  );
 
   const players = ([0, 1, 2, 3] as SeatIndex[]).map((seat) => {
     const finishIdx = state.finishOrder.indexOf(seat);
@@ -113,6 +256,13 @@ export function buildPlayerObservation(
       ? state.declarationOrder[state.declarationIndex] ?? null
       : null;
 
+  const mustIncludeSpade3 =
+    state.phase === 'PLAYING' &&
+    state.declaredSeat === null &&
+    state.currentTrick.trickNumber === 1 &&
+    state.currentTrick.plays.length === 0 &&
+    state.currentTrick.currentTurn === viewerSeat;
+
   return {
     roundId: state.roundId,
     roundNumber: state.roundNumber,
@@ -122,11 +272,15 @@ export function buildPlayerObservation(
     viewerHand: state.hands[viewerSeat].map((c) => ({ ...c })),
     viewerWasDealtDualJokers,
     viewerCanPlayFourTwosBomb: canSeatPlayFourTwosBomb(state, viewerSeat),
+    mustIncludeSpade3,
     dealStarter: state.dealStarter,
     firstLeader: state.firstLeader,
     declarationTurnSeat,
     declaredSeat: state.declaredSeat,
     publicIdentityState,
+    publicPlayedJokers,
+    viewerKnownTeams,
+    playedScoreCards: computePlayedScoreCards(state),
     players,
     currentTrick: {
       ...state.currentTrick,
@@ -134,7 +288,7 @@ export function buildPlayerObservation(
     },
     finishOrder: [...state.finishOrder],
     eventLog: state.eventLog.map((e) => ({ ...e })),
-    // STRICT SECURITY BOUNDARY: Never leak hidden teams or hands before FINISHED
+    // STRICT SECURITY BOUNDARY: Never leak hidden teams or unplayed hands before FINISHED
     revealedTeams: isFinished ? { ...state.trueTeamInfo } : null,
     revealedHands: isFinished
       ? (state.initialHands.map((h) => h.map((c) => ({ ...c }))) as [

@@ -7,18 +7,25 @@ import {
   type SeatIndex,
 } from '@fifty-k/engine';
 import { SoundEngine } from '../audio/SoundEngine.js';
-import { GameTable, type SeatMetaDisplay } from '../components/GameTable.js';
+import {
+  GameTable,
+  type SeatMetaDisplay,
+  type TrickHoldSnapshot,
+} from '../components/GameTable.js';
 import { ReplayViewer } from '../components/ReplayViewer.js';
 import { SettlementModal } from '../components/SettlementModal.js';
 import { getAiLevelLabel } from '../services/comboLabel.js';
 import {
   appendLocalMatch,
+  type HandSortPreset,
   type UserSettings,
 } from '../storage/localStore.js';
 
 interface OfflineGamePageProps {
   settings: UserSettings;
   nickname: string;
+  onChangeSortPreset: (preset: HandSortPreset) => void;
+  onCycleTheme: () => void;
   onOpenRules: () => void;
   onOpenSettings: () => void;
   onExit: () => void;
@@ -28,6 +35,8 @@ interface OfflineGamePageProps {
 export function OfflineGamePage({
   settings,
   nickname,
+  onChangeSortPreset,
+  onCycleTheme,
   onOpenRules,
   onOpenSettings,
   onExit,
@@ -39,18 +48,20 @@ export function OfflineGamePage({
       config: settings.ruleConfig,
     }),
   );
+  const [trickHold, setTrickHold] = useState<TrickHoldSnapshot | null>(null);
   const [showReplay, setShowReplay] = useState(false);
   const savedRoundIdRef = useRef<string | null>(null);
 
   const viewerSeat: SeatIndex = 0;
 
+  // Seat 1 is Right (下家), Seat 2 is Top (对家), Seat 3 is Left (上家)
   const seatMetas = useMemo(
     () =>
       [
         { nickname: nickname || '你', isAi: false },
-        { nickname: `AI 左家 (${getAiLevelLabel(settings.aiLevel)})`, isAi: true },
-        { nickname: `AI 对家 (${getAiLevelLabel(settings.aiLevel)})`, isAi: true },
-        { nickname: `AI 右家 (${getAiLevelLabel(settings.aiLevel)})`, isAi: true },
+        { nickname: `林深 (${getAiLevelLabel(settings.aiLevel)})`, isAi: true },
+        { nickname: `苏明 (${getAiLevelLabel(settings.aiLevel)})`, isAi: true },
+        { nickname: `陈默 (${getAiLevelLabel(settings.aiLevel)})`, isAi: true },
       ] as [SeatMetaDisplay, SeatMetaDisplay, SeatMetaDisplay, SeatMetaDisplay],
     [nickname, settings.aiLevel],
   );
@@ -59,7 +70,12 @@ export function OfflineGamePage({
     SoundEngine.playDeal();
   }, [gameState.roundId]);
 
-  // Save finished round to local career stats & replay store once per roundId
+  useEffect(() => {
+    if (!trickHold) return;
+    const t = setTimeout(() => setTrickHold(null), 1350);
+    return () => clearTimeout(t);
+  }, [trickHold]);
+
   useEffect(() => {
     if (
       gameState.phase === 'FINISHED' &&
@@ -89,9 +105,42 @@ export function OfflineGamePage({
     }
   }, [gameState, settings.aiLevel]);
 
-  // Drive AI turns strictly using sanitized PlayerObservation
+  const applyWithTrickRetention = (
+    prev: GameState,
+    next: GameState,
+  ): GameState => {
+    const lastEv = next.eventLog[next.eventLog.length - 1];
+    if (
+      next.phase === 'PLAYING' &&
+      lastEv &&
+      lastEv.type === 'TRICK_END'
+    ) {
+      // Snapshot the completed trick including the final pass before clearing!
+      const prevPassEv = next.eventLog[next.eventLog.length - 2];
+      const snapshotTrick =
+        prevPassEv && prevPassEv.type === 'PASS'
+          ? {
+              ...prev.currentTrick,
+              plays: [
+                ...prev.currentTrick.plays,
+                { seat: prevPassEv.seat, action: 'PASS' as const, combo: null },
+              ],
+            }
+          : prev.currentTrick;
+
+      setTrickHold({
+        trick: snapshotTrick,
+        winner: lastEv.winner,
+        pointsWon: lastEv.pointsWon,
+        windPassed: lastEv.windPassed,
+      });
+    }
+    return next;
+  };
+
+  // Drive AI turns strictly using sanitized PlayerObservation, paused while holding completed trick
   useEffect(() => {
-    if (gameState.phase === 'FINISHED') return;
+    if (gameState.phase === 'FINISHED' || trickHold !== null) return;
 
     const activeSeat: SeatIndex =
       gameState.phase === 'DECLARATION'
@@ -100,6 +149,7 @@ export function OfflineGamePage({
 
     if (activeSeat === viewerSeat) return;
 
+    const delay = gameState.phase === 'DECLARATION' ? 850 : settings.aiPaceMs;
     const timer = setTimeout(() => {
       setGameState((prev) => {
         if (prev.phase === 'FINISHED') return prev;
@@ -114,14 +164,16 @@ export function OfflineGamePage({
         if (seat === viewerSeat) return prev;
         const obs = GameEngine.getObservation(prev, seat);
         const action = AIEngine.decideAction(obs, settings.aiLevel);
-        return action.type === 'PLAY'
-          ? GameEngine.submitPlay(prev, seat, action.cardIds)
-          : GameEngine.submitPass(prev, seat);
+        const next =
+          action.type === 'PLAY'
+            ? GameEngine.submitPlay(prev, seat, action.cardIds)
+            : GameEngine.submitPass(prev, seat);
+        return applyWithTrickRetention(prev, next);
       });
-    }, 520);
+    }, delay);
 
     return () => clearTimeout(timer);
-  }, [gameState, settings.aiLevel]);
+  }, [gameState, settings.aiLevel, settings.aiPaceMs, trickHold]);
 
   const obs = useMemo(
     () => GameEngine.getObservation(gameState, viewerSeat),
@@ -140,7 +192,10 @@ export function OfflineGamePage({
 
   const handlePlay = (cardIds: string[]) => {
     try {
-      setGameState((prev) => GameEngine.submitPlay(prev, viewerSeat, cardIds));
+      setGameState((prev) => {
+        const next = GameEngine.submitPlay(prev, viewerSeat, cardIds);
+        return applyWithTrickRetention(prev, next);
+      });
     } catch (e) {
       onToast((e as Error).message);
     }
@@ -148,14 +203,38 @@ export function OfflineGamePage({
 
   const handlePass = () => {
     try {
-      setGameState((prev) => GameEngine.submitPass(prev, viewerSeat));
+      setGameState((prev) => {
+        const next = GameEngine.submitPass(prev, viewerSeat);
+        return applyWithTrickRetention(prev, next);
+      });
     } catch (e) {
       onToast((e as Error).message);
     }
   };
 
+  const handleRedeal = () => {
+    if (
+      gameState.phase === 'PLAYING' &&
+      gameState.eventLog.length > 2 &&
+      !window.confirm('当前对局正在进行，确定要重新发牌吗？')
+    ) {
+      return;
+    }
+    setTrickHold(null);
+    setShowReplay(false);
+    setGameState((prev) =>
+      GameEngine.createRound({
+        roundNumber: prev.roundNumber,
+        dealStarter: prev.dealStarter,
+        config: settings.ruleConfig,
+      }),
+    );
+    onToast('已重新发牌');
+  };
+
   const handleNextRound = () => {
     const nextStarter = gameState.settlement?.finishOrder[0] ?? 0;
+    setTrickHold(null);
     setShowReplay(false);
     setGameState(
       GameEngine.createRound({
@@ -177,7 +256,13 @@ export function OfflineGamePage({
         obs={obs}
         seatMetas={seatMetas}
         animationsEnabled={settings.animationsEnabled}
-        defaultSort={settings.defaultSort}
+        sortPreset={settings.defaultSort}
+        onChangeSortPreset={onChangeSortPreset}
+        theme={settings.theme}
+        onCycleTheme={onCycleTheme}
+        trickHoldSnapshot={trickHold}
+        canDirectRedeal={true}
+        onRedeal={handleRedeal}
         onDeclare={handleDeclare}
         onPlay={handlePlay}
         onPass={handlePass}
@@ -200,7 +285,9 @@ export function OfflineGamePage({
       {showReplay && replayRecord && (
         <ReplayViewer
           replay={replayRecord}
-          nicknames={seatMetas.map((m) => m.nickname) as [string, string, string, string]}
+          nicknames={
+            seatMetas.map((m) => m.nickname) as [string, string, string, string]
+          }
           onClose={() => setShowReplay(false)}
         />
       )}

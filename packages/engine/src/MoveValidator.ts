@@ -7,6 +7,15 @@ export type ValidationResult =
   | { ok: true; combo: Combo; cards: Card[] }
   | { ok: false; code: string; reason: string };
 
+export function requiresSpadeThreeOnLead(state: GameState): boolean {
+  return (
+    state.phase === 'PLAYING' &&
+    state.declaredSeat === null &&
+    state.currentTrick.trickNumber === 1 &&
+    state.currentTrick.plays.length === 0
+  );
+}
+
 export function validatePlay(
   state: GameState,
   seat: SeatIndex,
@@ -45,6 +54,14 @@ export function validatePlay(
     }
     seen.add(id);
     selectedCards.push(card);
+  }
+
+  if (requiresSpadeThreeOnLead(state) && !cardIds.includes('S3')) {
+    return {
+      ok: false,
+      code: 'MUST_CONTAIN_S3',
+      reason: '非宣战局首轮首手出牌必须包含黑桃3',
+    };
   }
 
   const combo = evaluateCombo(selectedCards, state.config);

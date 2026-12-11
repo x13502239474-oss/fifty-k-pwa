@@ -84,8 +84,12 @@ describe('TrickEngine & RankingEngine (接风 + 末游作废 + 100分守恒)', (
       const turn = st.currentTrick.currentTurn;
       const obs = getObservation(st, turn);
       if (obs.currentTrick.winningCombo === null) {
-        const smallest = [...obs.viewerHand].sort((a, b) => a.rankValue - b.rankValue)[0];
-        st = submitPlay(st, turn, [smallest.id]);
+        if (obs.mustIncludeSpade3) {
+          st = submitPlay(st, turn, ['S3']);
+        } else {
+          const smallest = [...obs.viewerHand].sort((a, b) => a.rankValue - b.rankValue)[0];
+          st = submitPlay(st, turn, [smallest.id]);
+        }
       } else if (obs.currentTrick.winningCombo.type === 'SINGLE') {
         const beat = [...obs.viewerHand]
           .sort((a, b) => a.rankValue - b.rankValue)
@@ -109,5 +113,48 @@ describe('TrickEngine & RankingEngine (接风 + 末游作废 + 100分守恒)', (
     const replay = buildReplayRecord(st);
     expect(replay.settlement).toEqual(s);
     expect(replay.trueTeamInfo).toEqual(st.trueTeamInfo);
+  });
+
+  it('ends DECLARED_1V3 immediately as soon as the solo declarer empties their hand', () => {
+    const fullIds = createDeck().map((c) => c.id);
+    // Give seat 0 a 1-turn or 2-turn hand: 5 consecutive pairs (3..7) + 999 + BJ (14 cards)
+    const s0 = [
+      'S3', 'H3', 'S4', 'H4', 'S5', 'H5', 'S6', 'H6', 'S7', 'H7',
+      'S9', 'H9', 'C9', 'JOKER_B',
+    ];
+    const used = new Set(s0);
+    const rem = fullIds.filter((id) => !used.has(id));
+    const noPointPool = rem.filter(
+      (id) => !id.endsWith('10') && !id.endsWith('K') && !id.endsWith('5'),
+    );
+    const s1 = ['S10', 'H10', 'C10', 'D10', ...noPointPool.slice(0, 10)];
+    const s2 = ['SK', 'HK', 'CK', 'DK', ...noPointPool.slice(10, 19)];
+    const s3 = ['C5', 'D5', ...noPointPool.slice(19, 30)];
+
+    let st = createRound({
+      dealStarter: 0,
+      customDeck: makeExactHandsDeck([s0, s1, s2, s3]),
+    });
+    // Seat 0 declares 1v3!
+    st = submitDeclaration(st, 0, true);
+    expect(st.phase).toBe('PLAYING');
+    expect(st.currentTrick.leader).toBe(0);
+
+    // Seat 0 plays 5 consecutive pairs (33..77), others pass
+    st = submitPlay(st, 0, s0.slice(0, 10));
+    st = submitPass(st, 1);
+    st = submitPass(st, 2);
+    st = submitPass(st, 3);
+
+    // Seat 0 plays last 4 cards (999 + BJ) -> solo declarer empties hand -> IMMEDIATE ROUND END!
+    st = submitPlay(st, 0, s0.slice(10, 14));
+    expect(st.phase).toBe('FINISHED');
+    expect(st.finishOrder[0]).toBe(0);
+    expect(st.settlement).not.toBeNull();
+    // 10 pts captured by seat 0 + 90 pts unplayed across s1, s2, s3 discarded = 100
+    expect(st.settlement!.teamARaw).toBe(10);
+    expect(st.settlement!.teamBRaw).toBe(0);
+    expect(st.settlement!.discardedPoints).toBe(90);
+    expect(st.settlement!.teamARaw + st.settlement!.teamBRaw + st.settlement!.discardedPoints).toBe(100);
   });
 });

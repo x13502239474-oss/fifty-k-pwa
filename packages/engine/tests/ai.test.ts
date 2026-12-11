@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildReplayRecord,
+  createDeck,
   createRound,
   decideAction,
   decideDeclaration,
@@ -8,6 +9,7 @@ import {
   runPairedBenchmark,
   simulateRound,
   submitDeclaration,
+  submitPlay,
   type AILevel,
 } from '../src/index.js';
 
@@ -65,6 +67,34 @@ describe('5-Tier AI Engine (Spec 17.4)', () => {
       const a1 = decideAction(getObservation(stA, 0), 5, () => 0.5);
       const a2 = decideAction(getObservation(stB, 0), 5, () => 0.5);
       expect(a1).toEqual(a2);
+    }
+  });
+
+  it('disciplines L4/L5 AI not to waste 50K on 0-point tricks when normal beating cards exist', () => {
+    const deck = createDeck();
+    let st = createRound({ dealStarter: 0, customDeck: deck });
+    for (let i = 0; i < 4; i++) {
+      st = submitDeclaration(st, st.declarationOrder[st.declarationIndex], false);
+    }
+    // Seat 0 plays S3
+    st = submitPlay(st, 0, ['S3']);
+    // Construct an observation for seat 1 holding 50K + normal beating card (D6) on a 0-pt trick
+    const obs = getObservation(st, 1);
+    const controlledObs = {
+      ...obs,
+      viewerHand: [
+        ...['S5', 'S10', 'SK', 'D6', 'C7', 'H8', 'D9', 'CJ', 'HQ'].map((id) =>
+          deck.find((c) => c.id === id)!,
+        ),
+      ],
+    };
+
+    const actionL5 = decideAction(controlledObs, 5, () => 0.5);
+    expect(actionL5.type).toBe('PLAY');
+    if (actionL5.type === 'PLAY') {
+      // Must NOT waste S5+S10+SK on a 0-point S3!
+      expect(actionL5.cardIds).toHaveLength(1);
+      expect(actionL5.cardIds[0]).toBe('D6');
     }
   });
 

@@ -260,6 +260,32 @@ export function registerSocketHandlers(
       },
     );
 
+    socket.on(
+      'game:redeal',
+      (payload: { roomCode?: string }, ack?: AckFn) => {
+        const code = payload?.roomCode ?? data.roomCode;
+        if (!code || !data.playerId) {
+          replyAck(ack, { ok: false, code: 'UNAUTHORIZED', reason: '未在房间内' });
+          return;
+        }
+        const res = roomManager.redealRound(code, data.playerId);
+        replyAck(ack, res);
+      },
+    );
+
+    socket.on(
+      'game:redeal_request',
+      (payload: { roomCode?: string }, ack?: AckFn) => {
+        const code = payload?.roomCode ?? data.roomCode;
+        if (!code || !data.playerId) {
+          replyAck(ack, { ok: false, code: 'UNAUTHORIZED', reason: '未在房间内' });
+          return;
+        }
+        const res = roomManager.requestRedeal(code, data.playerId);
+        replyAck(ack, res);
+      },
+    );
+
     socket.on('disconnect', () => {
       roomManager.handleDisconnect(socket.id);
     });

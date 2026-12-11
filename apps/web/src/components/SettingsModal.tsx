@@ -1,7 +1,12 @@
 import type { AILevel } from '@fifty-k/engine';
 import { X } from 'lucide-react';
+import type { BgmTrack } from '../audio/SoundEngine.js';
 import { getAiLevelLabel } from '../services/comboLabel.js';
-import type { UserSettings } from '../storage/localStore.js';
+import type {
+  HandSortPreset,
+  TabletopTheme,
+  UserSettings,
+} from '../storage/localStore.js';
 
 interface SettingsModalProps {
   settings: UserSettings;
@@ -10,6 +15,21 @@ interface SettingsModalProps {
   onUpdateNickname: (nick: string) => void;
   onClose: () => void;
 }
+
+const THEMES: Array<{ key: TabletopTheme; label: string }> = [
+  { key: 'starry', label: '深空星河' },
+  { key: 'emerald', label: '经典翡翠' },
+  { key: 'ocean', label: '深海极光' },
+  { key: 'sunset', label: '琥珀黄昏' },
+  { key: 'walnut', label: '暗雅胡桃' },
+];
+
+const SORT_PRESETS: Array<{ key: HandSortPreset; label: string }> = [
+  { key: 'RANK_DESC', label: '大→小' },
+  { key: 'RANK_ASC', label: '小→大' },
+  { key: 'SUIT_DESC', label: '按花色' },
+  { key: 'COMBO_GROUP', label: '牌型归拢' },
+];
 
 export function SettingsModal({
   settings,
@@ -29,7 +49,7 @@ export function SettingsModal({
             marginBottom: 14,
           }}
         >
-          <h3 style={{ margin: 0 }}>游戏与连接设置</h3>
+          <h3 style={{ margin: 0 }}>游戏、主题与音效设置</h3>
           <button className="btn btn-ghost btn-sm" onClick={onClose}>
             <X size={18} />
           </button>
@@ -46,6 +66,27 @@ export function SettingsModal({
               maxLength={16}
               onChange={(e) => onUpdateNickname(e.target.value)}
             />
+          </div>
+
+          <div>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)' }}>
+              牌桌背景主题
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {THEMES.map((t) => (
+                <button
+                  key={t.key}
+                  className={`btn btn-sm ${
+                    settings.theme === t.key ? 'btn-primary' : 'btn-secondary'
+                  }`}
+                  onClick={() =>
+                    onUpdateSettings({ ...settings, theme: t.key })
+                  }
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div>
@@ -69,68 +110,174 @@ export function SettingsModal({
             </div>
           </div>
 
-          <label
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}
-          >
-            <span>音效开关（牌桌操作与炸弹音效）</span>
-            <input
-              type="checkbox"
-              checked={settings.soundEnabled}
-              onChange={(e) =>
-                onUpdateSettings({
-                  ...settings,
-                  soundEnabled: e.target.checked,
-                })
-              }
-            />
-          </label>
-
-          <label
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}
-          >
-            <span>牌型提示横幅与动画</span>
-            <input
-              type="checkbox"
-              checked={settings.animationsEnabled}
-              onChange={(e) =>
-                onUpdateSettings({
-                  ...settings,
-                  animationsEnabled: e.target.checked,
-                })
-              }
-            />
-          </label>
+          <div>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)' }}>
+              AI 出牌节奏
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {(
+                [
+                  [700, '较快 (0.7s)'],
+                  [1200, '标准 (1.2s)'],
+                  [1600, '舒缓 (1.6s)'],
+                ] as const
+              ).map(([ms, label]) => (
+                <button
+                  key={ms}
+                  className={`btn btn-sm ${
+                    settings.aiPaceMs === ms ? 'btn-primary' : 'btn-secondary'
+                  }`}
+                  style={{ flex: 1 }}
+                  onClick={() =>
+                    onUpdateSettings({ ...settings, aiPaceMs: ms })
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div
             style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
+              borderTop: '1px solid var(--border-subtle)',
+              paddingTop: 12,
+              display: 'grid',
+              gap: 10,
             }}
           >
-            <span>默认手牌排序</span>
-            <div style={{ display: 'flex', gap: 6 }}>
-              {(['RANK', 'SUIT'] as const).map((mode) => (
+            <label
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <span>真实扑克牌音效</span>
+              <input
+                type="checkbox"
+                checked={settings.soundEnabled}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    ...settings,
+                    soundEnabled: e.target.checked,
+                  })
+                }
+              />
+            </label>
+
+            <label
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <span>牌桌背景音乐（BGM）</span>
+              <input
+                type="checkbox"
+                checked={settings.bgmEnabled}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    ...settings,
+                    bgmEnabled: e.target.checked,
+                  })
+                }
+              />
+            </label>
+
+            {settings.bgmEnabled && (
+              <>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {(
+                    [
+                      ['jazz-table', '爵士牌桌'],
+                      ['midnight-lounge', '午夜酒廊'],
+                    ] as [BgmTrack, string][]
+                  ).map(([track, label]) => (
+                    <button
+                      key={track}
+                      className={`btn btn-sm ${
+                        settings.bgmTrack === track
+                          ? 'btn-primary'
+                          : 'btn-secondary'
+                      }`}
+                      style={{ flex: 1 }}
+                      onClick={() =>
+                        onUpdateSettings({ ...settings, bgmTrack: track })
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    fontSize: 12,
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <span>音乐音量</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={0.8}
+                    step={0.05}
+                    value={settings.bgmVolume}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        ...settings,
+                        bgmVolume: Number(e.target.value),
+                      })
+                    }
+                    style={{ flex: 1 }}
+                  />
+                </label>
+              </>
+            )}
+
+            <label
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <span>牌型提示横幅与动画</span>
+              <input
+                type="checkbox"
+                checked={settings.animationsEnabled}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    ...settings,
+                    animationsEnabled: e.target.checked,
+                  })
+                }
+              />
+            </label>
+          </div>
+
+          <div>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)' }}>
+              默认理牌顺序（对局内可随时手动插牌调整）
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {SORT_PRESETS.map((p) => (
                 <button
-                  key={mode}
+                  key={p.key}
                   className={`btn btn-sm ${
-                    settings.defaultSort === mode
+                    settings.defaultSort === p.key
                       ? 'btn-primary'
                       : 'btn-secondary'
                   }`}
                   onClick={() =>
-                    onUpdateSettings({ ...settings, defaultSort: mode })
+                    onUpdateSettings({ ...settings, defaultSort: p.key })
                   }
                 >
-                  {mode === 'RANK' ? '按点数' : '按花色'}
+                  {p.label}
                 </button>
               ))}
             </div>
@@ -150,7 +297,14 @@ export function SettingsModal({
             />
           </div>
 
-          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12, display: 'grid', gap: 8 }}>
+          <div
+            style={{
+              borderTop: '1px solid var(--border-subtle)',
+              paddingTop: 12,
+              display: 'grid',
+              gap: 8,
+            }}
+          >
             <div style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
               单机可配置细则（RuleConfig）
             </div>

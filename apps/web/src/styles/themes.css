@@ -1,0 +1,131 @@
+/* 5 Switchable Tabletop Themes */
+
+.theme-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+/* 1. Starry Cosmos (Default) */
+[data-theme='starry'] {
+  --bg-canvas: #090d16;
+  --bg-surface: #121826;
+  --bg-surface-elevated: #1b2436;
+  --bg-walnut-edge: rgba(148, 179, 255, 0.25);
+  --bg-felt: radial-gradient(ellipse at 50% 35%, #16213e 0%, #0d1324 58%, #070a12 100%);
+  --accent-amber: #e2b462;
+  --accent-amber-bright: #f2ca7d;
+}
+
+[data-theme='starry'] .theme-layer::before,
+[data-theme='starry'] .theme-layer::after {
+  content: '';
+  position: absolute;
+  inset: -40px;
+}
+
+[data-theme='starry'] .theme-layer::before {
+  background-image:
+    radial-gradient(1.5px 1.5px at 14% 22%, rgba(255, 255, 255, 0.78), transparent),
+    radial-gradient(1px 1px at 28% 68%, rgba(196, 220, 255, 0.65), transparent),
+    radial-gradient(1.6px 1.6px at 44% 15%, rgba(255, 240, 200, 0.75), transparent),
+    radial-gradient(1px 1px at 62% 38%, rgba(255, 255, 255, 0.6), transparent),
+    radial-gradient(1.8px 1.8px at 78% 18%, rgba(190, 225, 255, 0.8), transparent),
+    radial-gradient(1.2px 1.2px at 88% 62%, rgba(255, 255, 255, 0.65), transparent),
+    radial-gradient(1px 1px at 22% 84%, rgba(200, 225, 255, 0.55), transparent),
+    radial-gradient(1.4px 1.4px at 54% 78%, rgba(255, 245, 215, 0.7), transparent),
+    radial-gradient(1px 1px at 9% 48%, rgba(255, 255, 255, 0.5), transparent),
+    radial-gradient(1.3px 1.3px at 72% 88%, rgba(205, 230, 255, 0.6), transparent);
+  background-size: 420px 420px;
+  animation: starDrift 60s linear infinite;
+  opacity: 0.9;
+}
+
+[data-theme='starry'] .theme-layer::after {
+  background:
+    radial-gradient(circle at 20% 18%, rgba(86, 118, 220, 0.16), transparent 42%),
+    radial-gradient(circle at 82% 76%, rgba(134, 88, 200, 0.14), transparent 45%);
+  animation: nebulaPulse 10s ease-in-out infinite alternate;
+}
+
+@keyframes starDrift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-42px, -28px, 0);
+  }
+}
+
+@keyframes nebulaPulse {
+  from {
+    opacity: 0.75;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* 2. Classic Emerald Felt */
+[data-theme='emerald'] {
+  --bg-canvas: #0b1c15;
+  --bg-surface: #12271e;
+  --bg-surface-elevated: #193529;
+  --bg-walnut-edge: rgba(212, 163, 89, 0.36);
+  --bg-felt: radial-gradient(ellipse at 50% 42%, #194432 0%, #102b20 65%, #091811 100%);
+}
+
+[data-theme='emerald'] .theme-layer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0);
+  background-size: 6px 6px;
+}
+
+/* 3. Deep Ocean Aurora */
+[data-theme='ocean'] {
+  --bg-canvas: #09161e;
+  --bg-surface: #10212d;
+  --bg-surface-elevated: #172e3e;
+  --bg-walnut-edge: rgba(96, 185, 219, 0.32);
+  --bg-felt: radial-gradient(ellipse at 50% 38%, #13384c 0%, #0b2230 65%, #07141d 100%);
+}
+
+[data-theme='ocean'] .theme-layer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 25% 15%, rgba(45, 212, 191, 0.14), transparent 48%),
+    radial-gradient(ellipse at 78% 82%, rgba(56, 189, 248, 0.13), transparent 46%);
+}
+
+/* 4. Amber Sunset Lounge */
+[data-theme='sunset'] {
+  --bg-canvas: #170f15;
+  --bg-surface: #231720;
+  --bg-surface-elevated: #2f202c;
+  --bg-walnut-edge: rgba(229, 152, 102, 0.35);
+  --bg-felt: radial-gradient(ellipse at 50% 38%, #36202c 0%, #21131b 66%, #130b10 100%);
+}
+
+[data-theme='sunset'] .theme-layer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 75% 20%, rgba(235, 134, 88, 0.16), transparent 45%),
+    radial-gradient(circle at 20% 80%, rgba(176, 68, 122, 0.14), transparent 45%);
+}
+
+/* 5. Matte Walnut Studio */
+[data-theme='walnut'] {
+  --bg-canvas: #11151b;
+  --bg-surface: #181e27;
+  --bg-surface-elevated: #212936;
+  --bg-walnut-edge: #46372d;
+  --bg-felt: radial-gradient(ellipse at 50% 42%, #1d2530 0%, #141920 68%, #0f1318 100%);
+}

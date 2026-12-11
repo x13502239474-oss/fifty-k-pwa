@@ -208,6 +208,31 @@ export interface PublicPlayerSummary {
   isDeclaredSolo: boolean;
 }
 
+export type SeatRoleTag =
+  | 'UNKNOWN'
+  | 'TEAMMATE'
+  | 'OPPONENT'
+  | 'SOLO_ENEMY'
+  | 'SELF_SOLO'
+  | 'JOKER_HOLDER';
+
+export interface ViewerKnownTeams {
+  status:
+    | 'HIDDEN'
+    | 'ONE_JOKER_SHOWN'
+    | 'PARTNER_CONFIRMED'
+    | 'ALL_REVEALED'
+    | 'DECLARED_1V3';
+  knownRoleBySeat: [SeatRoleTag, SeatRoleTag, SeatRoleTag, SeatRoleTag];
+}
+
+export interface PlayedScoreCardEntry {
+  card: Card;
+  playedBy: SeatIndex;
+  capturedBy: SeatIndex | null;
+  trickNumber: number;
+}
+
 export interface PlayerObservation {
   roundId: string;
   roundNumber: number;
@@ -217,11 +242,18 @@ export interface PlayerObservation {
   viewerHand: Card[];
   viewerWasDealtDualJokers: boolean;
   viewerCanPlayFourTwosBomb: boolean;
+  mustIncludeSpade3: boolean;
   dealStarter: SeatIndex;
   firstLeader: SeatIndex;
   declarationTurnSeat: SeatIndex | null;
   declaredSeat: SeatIndex | null;
   publicIdentityState: 'HIDDEN' | 'DECLARED_1V3' | 'REVEALED';
+  publicPlayedJokers: {
+    bigJokerBy: SeatIndex | null;
+    smallJokerBy: SeatIndex | null;
+  };
+  viewerKnownTeams: ViewerKnownTeams;
+  playedScoreCards: PlayedScoreCardEntry[];
   players: [
     PublicPlayerSummary,
     PublicPlayerSummary,

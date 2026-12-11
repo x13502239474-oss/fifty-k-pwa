@@ -3,17 +3,25 @@ import type { AILevel } from '@fifty-k/engine';
 import {
   BarChart3,
   BookOpen,
+  Music,
+  Palette,
   Play,
   PlusSquare,
   Settings,
   Users,
+  VolumeX,
 } from 'lucide-react';
 import { getAiLevelLabel } from '../services/comboLabel.js';
+import type { TabletopTheme } from '../storage/localStore.js';
 
 interface HomeScreenProps {
   aiLevel: AILevel;
   nickname: string;
+  theme: TabletopTheme;
+  bgmEnabled: boolean;
   onChangeAiLevel: (lvl: AILevel) => void;
+  onCycleTheme: () => void;
+  onToggleBgm: () => void;
   onStartOffline: () => void;
   onCreateOnlineRoom: (preset: '4H' | '2H_2AI' | '3H_1AI') => void;
   onJoinOnlineRoom: (code: string) => void;
@@ -22,10 +30,22 @@ interface HomeScreenProps {
   onOpenSettings: () => void;
 }
 
+const THEME_LABELS: Record<TabletopTheme, string> = {
+  starry: '星空',
+  emerald: '翡翠',
+  ocean: '深海',
+  sunset: '黄昏',
+  walnut: '胡桃',
+};
+
 export function HomeScreen({
   aiLevel,
   nickname,
+  theme,
+  bgmEnabled,
   onChangeAiLevel,
+  onCycleTheme,
+  onToggleBgm,
   onStartOffline,
   onCreateOnlineRoom,
   onJoinOnlineRoom,
@@ -36,7 +56,7 @@ export function HomeScreen({
   const [joinCode, setJoinCode] = useState('');
 
   return (
-    <div className="scroll-screen">
+    <div className="scroll-screen" style={{ position: 'relative', zIndex: 2 }}>
       <div
         className="container-narrow"
         style={{
@@ -45,7 +65,6 @@ export function HomeScreen({
           paddingTop: 12,
         }}
       >
-        {/* Minimalist Header & Geometric Mark */}
         <div
           style={{
             display: 'flex',
@@ -59,7 +78,7 @@ export function HomeScreen({
                 width: 44,
                 height: 44,
                 borderRadius: 12,
-                background: '#1E2530',
+                background: 'var(--bg-surface-elevated)',
                 border: '1px solid var(--border-amber)',
                 display: 'flex',
                 alignItems: 'center',
@@ -85,6 +104,21 @@ export function HomeScreen({
           <div style={{ display: 'flex', gap: 6 }}>
             <button
               className="btn btn-ghost btn-sm"
+              onClick={onToggleBgm}
+              title={bgmEnabled ? '关闭背景音乐' : '开启背景音乐'}
+            >
+              {bgmEnabled ? <Music size={16} /> : <VolumeX size={16} />}
+            </button>
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={onCycleTheme}
+              title="切换桌面主题"
+            >
+              <Palette size={16} />
+              <span style={{ fontSize: 11 }}>{THEME_LABELS[theme]}</span>
+            </button>
+            <button
+              className="btn btn-ghost btn-sm"
               onClick={onOpenRules}
               title="游戏规则"
             >
@@ -106,7 +140,8 @@ export function HomeScreen({
           style={{
             borderColor: 'var(--border-amber)',
             background:
-              'linear-gradient(180deg, rgba(35,43,55,0.95), rgba(24,30,39,0.98))',
+              'linear-gradient(180deg, rgba(35,43,55,0.88), rgba(18,24,36,0.92))',
+            backdropFilter: 'blur(10px)',
             display: 'grid',
             gap: 14,
           }}
@@ -122,7 +157,13 @@ export function HomeScreen({
               <div style={{ fontSize: 16, fontWeight: 700 }}>
                 单机对战（1 真人 + 3 AI）
               </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+              <div
+                style={{
+                  fontSize: 12,
+                  color: 'var(--text-secondary)',
+                  marginTop: 2,
+                }}
+              >
                 离线可玩 · 完整双王静默与主动宣战博弈
               </div>
             </div>
@@ -130,7 +171,13 @@ export function HomeScreen({
           </div>
 
           <div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 8 }}>
+            <div
+              style={{
+                fontSize: 12,
+                color: 'var(--text-secondary)',
+                marginBottom: 8,
+              }}
+            >
               选择 AI 对手难度：{getAiLevelLabel(aiLevel)}
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -156,7 +203,10 @@ export function HomeScreen({
         </section>
 
         {/* Online & Mixed Multiplayer Section */}
-        <section className="panel" style={{ display: 'grid', gap: 12 }}>
+        <section
+          className="panel"
+          style={{ display: 'grid', gap: 12, backdropFilter: 'blur(8px)' }}
+        >
           <div style={{ fontSize: 15, fontWeight: 700 }}>
             联机房间（支持微信链接邀请）
           </div>
@@ -171,7 +221,12 @@ export function HomeScreen({
             </button>
             <button
               className="btn btn-secondary"
-              style={{ flex: 1, minWidth: 140, whiteSpace: 'nowrap', fontSize: 13 }}
+              style={{
+                flex: 1,
+                minWidth: 140,
+                whiteSpace: 'nowrap',
+                fontSize: 13,
+              }}
               onClick={() => onCreateOnlineRoom('2H_2AI')}
             >
               <Users size={16} />
@@ -217,7 +272,6 @@ export function HomeScreen({
           </div>
         </section>
 
-        {/* Secondary Actions Row */}
         <div style={{ display: 'flex', gap: 10 }}>
           <button
             className="btn btn-secondary"

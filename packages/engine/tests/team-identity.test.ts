@@ -134,9 +134,30 @@ describe('TeamEngine & Hidden Identity Security', () => {
     for (let i = 0; i < 4; i++) {
       st2 = submitDeclaration(st2, st2.declarationOrder[st2.declarationIndex], false);
     }
+    // Non-declared opening lead must contain S3
+    st2 = submitPlay(st2, 0, ['S3']);
+    st2 = submitPass(st2, 1);
+    st2 = submitPass(st2, 2);
+    st2 = submitPass(st2, 3);
+    // Now seat 0 leads JOKER_S
     st2 = submitPlay(st2, 0, ['JOKER_S']);
+    // Seat 1 holds BJ and just saw seat 0 play SJ -> seat 1 confirms seat 0 is TEAMMATE!
+    const obs1AfterSJ = getObservation(st2, 1);
+    expect(obs1AfterSJ.publicPlayedJokers.smallJokerBy).toBe(0);
+    expect(obs1AfterSJ.viewerKnownTeams.status).toBe('PARTNER_CONFIRMED');
+    expect(obs1AfterSJ.viewerKnownTeams.knownRoleBySeat[0]).toBe('TEAMMATE');
+    // Seat 2 (no joker) only sees ONE_JOKER_SHOWN so far
+    expect(getObservation(st2, 2).viewerKnownTeams.status).toBe('ONE_JOKER_SHOWN');
+
     st2 = submitPlay(st2, 1, ['JOKER_B']);
     expect(st2.currentTrick.winningCombo?.cards[0].id).toBe('JOKER_B');
+    // Now both jokers are publicly played -> ALL_REVEALED for everyone!
+    const obs2AfterBoth = getObservation(st2, 2);
+    expect(obs2AfterBoth.viewerKnownTeams.status).toBe('ALL_REVEALED');
+    expect(obs2AfterBoth.viewerKnownTeams.knownRoleBySeat[0]).toBe('OPPONENT');
+    expect(obs2AfterBoth.viewerKnownTeams.knownRoleBySeat[1]).toBe('OPPONENT');
+    expect(obs2AfterBoth.viewerKnownTeams.knownRoleBySeat[3]).toBe('TEAMMATE');
+
     st2 = submitPass(st2, 2);
     st2 = submitPass(st2, 3);
     st2 = submitPass(st2, 0);

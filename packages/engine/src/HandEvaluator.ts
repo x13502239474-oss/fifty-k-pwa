@@ -268,18 +268,24 @@ export function evaluateCombo(
 
 export interface LegalMoveContext {
   canPlayFourTwosBomb: boolean;
+  mustIncludeCardId?: string;
   config?: RuleConfig;
 }
 
 /**
- * Picks cards of a given rank while avoiding breaking a same-suit 50K when possible.
+ * Picks cards of a given rank while avoiding breaking a same-suit 50K when possible,
+ * and prioritizing `mustIncludeCardId` if present.
  */
 function pickPreferredCards(
   cardsOfRank: readonly Card[],
   count: number,
   protectedIds: Set<string>,
+  mustIncludeCardId?: string,
 ): Card[] {
   const ordered = [...cardsOfRank].sort((a, b) => {
+    const am = a.id === mustIncludeCardId ? 0 : 1;
+    const bm = b.id === mustIncludeCardId ? 0 : 1;
+    if (am !== bm) return am - bm;
     const ap = protectedIds.has(a.id) ? 1 : 0;
     const bp = protectedIds.has(b.id) ? 1 : 0;
     if (ap !== bp) return ap - bp;
@@ -335,6 +341,7 @@ export function findAllLegalMoves(
   context: LegalMoveContext,
 ): Combo[] {
   const config = context.config ?? DEFAULT_RULE_CONFIG;
+  const mustId = context.mustIncludeCardId;
   const byRank = groupCardsByRankValue(hand);
   const protectedIds = getReal50KProtectedIds(hand);
   const results: Combo[] = [];
@@ -360,7 +367,7 @@ export function findAllLegalMoves(
     const ranks = [...byRank.keys()].sort((a, b) => a - b);
     for (const r of ranks) {
       if (currentCombo && r <= currentCombo.mainRank) continue;
-      const picked = pickPreferredCards(byRank.get(r)!, 1, protectedIds);
+      const picked = pickPreferredCards(byRank.get(r)!, 1, protectedIds, mustId);
       pushIfBeats(evaluateCombo(picked, config));
     }
   }
@@ -373,7 +380,7 @@ export function findAllLegalMoves(
       if (currentCombo && r <= currentCombo.mainRank) continue;
       const list = byRank.get(r)!;
       if (list.length >= 2) {
-        const picked = pickPreferredCards(list, 2, protectedIds);
+        const picked = pickPreferredCards(list, 2, protectedIds, mustId);
         pushIfBeats(evaluateCombo(picked, config));
       }
     }
@@ -395,7 +402,7 @@ export function findAllLegalMoves(
             ok = false;
             break;
           }
-          cards.push(...pickPreferredCards(list, 2, protectedIds));
+          cards.push(...pickPreferredCards(list, 2, protectedIds, mustId));
         }
         if (ok) {
           pushIfBeats(evaluateCombo(cards, config));
@@ -412,13 +419,13 @@ export function findAllLegalMoves(
       if (currentCombo && r <= currentCombo.mainRank) continue;
       const list = byRank.get(r)!;
       if (list.length < 3) continue;
-      const triple = pickPreferredCards(list, 3, protectedIds);
+      const triple = pickPreferredCards(list, 3, protectedIds, mustId);
       // Distinct single kickers (prefer non-bomb/non-50K low cards)
       const kickerRanks = ranks.filter(
         (kr) => kr !== r && (config.allowTwoInKicker || kr !== 15),
       );
       for (const kr of kickerRanks) {
-        const kicker = pickPreferredCards(byRank.get(kr)!, 1, protectedIds)[0];
+        const kicker = pickPreferredCards(byRank.get(kr)!, 1, protectedIds, mustId)[0];
         pushIfBeats(evaluateCombo([...triple, kicker], config));
       }
     }
@@ -432,12 +439,12 @@ export function findAllLegalMoves(
       if (currentCombo && r <= currentCombo.mainRank) continue;
       const list = byRank.get(r)!;
       if (list.length < 3) continue;
-      const triple = pickPreferredCards(list, 3, protectedIds);
+      const triple = pickPreferredCards(list, 3, protectedIds, mustId);
       const pairRanks = ranks.filter(
         (pr) => pr !== r && pr <= 14 && byRank.get(pr)!.length >= 2,
       );
       for (const pr of pairRanks) {
-        const pair = pickPreferredCards(byRank.get(pr)!, 2, protectedIds);
+        const pair = pickPreferredCards(byRank.get(pr)!, 2, protectedIds, mustId);
         pushIfBeats(evaluateCombo([...triple, ...pair], config));
       }
     }
@@ -461,7 +468,7 @@ export function findAllLegalMoves(
             break;
           }
           bodyRanks.add(r);
-          body.push(...pickPreferredCards(list, 3, protectedIds));
+          body.push(...pickPreferredCards(list, 3, protectedIds, mustId));
         }
         if (!ok) continue;
 
@@ -472,6 +479,11 @@ export function findAllLegalMoves(
               (config.allowTwoInKicker || c.rankValue !== 15),
           ),
         ).reverse(); // smallest first
+        if (mustId) {
+          availableKickers.sort((a, b) =>
+            a.id === mustId ? -1 : b.id === mustId ? 1 : 0,
+          );
+        }
 
         // Deduplicate by rank count cap to keep combinations tractable
         const dedupedKickers: Card[] = [];
@@ -510,7 +522,7 @@ export function findAllLegalMoves(
             break;
           }
           bodyRanks.add(r);
-          body.push(...pickPreferredCards(list, 3, protectedIds));
+          body.push(...pickPreferredCards(list, 3, protectedIds, mustId));
         }
         if (!ok) continue;
 
@@ -518,7 +530,7 @@ export function findAllLegalMoves(
         const sortedRanks = [...byRank.keys()].sort((a, b) => a - b);
         for (const pr of sortedRanks) {
           if (pr <= 14 && !bodyRanks.has(pr) && byRank.get(pr)!.length >= 2) {
-            pairCandidates.push(pickPreferredCards(byRank.get(pr)!, 2, protectedIds));
+            pairCandidates.push(pickPreferredCards(byRank.get(pr)!, 2, protectedIds, mustId));
           }
         }
         const pairCombos = generateCombinations(pairCandidates, len, 12);
@@ -569,6 +581,12 @@ export function findAllLegalMoves(
   const bj = byRank.get(17)?.[0];
   if (sj && bj) {
     pushIfBeats(evaluateCombo([sj, bj], config));
+  }
+
+  if (mustId) {
+    return results.filter((combo) =>
+      combo.cards.some((c) => c.id === mustId),
+    );
   }
 
   return results;

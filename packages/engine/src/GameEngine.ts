@@ -5,7 +5,7 @@ import { findAllLegalMoves } from './HandEvaluator.js';
 import { validatePass, validatePlay } from './MoveValidator.js';
 import {
   completeFinishOrder,
-  computeFourthPlaceRemainingPoints,
+  computeRemainingUnplayedPoints,
   shouldEndRound,
 } from './RankingEngine.js';
 import { calculateSettlement } from './ScoreEngine.js';
@@ -136,9 +136,11 @@ export function submitDeclaration(
     return {
       ...state,
       phase: 'PLAYING',
+      firstLeader: seat,
       declarationResponses,
       declaredSeat: seat,
       trueTeamInfo,
+      currentTrick: createTrick(1, seat),
       eventLog,
     };
   }
@@ -169,12 +171,8 @@ function finalizeRound(
   hands: [Card[], Card[], Card[], Card[]],
   eventLog: GameState['eventLog'],
 ): GameState {
-  const fullFinishOrder = completeFinishOrder(finishOrderPartial);
-  const fourthSeat = fullFinishOrder[3];
-  const fourthRemainingPoints = computeFourthPlaceRemainingPoints(
-    hands,
-    fourthSeat,
-  );
+  const fullFinishOrder = completeFinishOrder(finishOrderPartial, hands);
+  const fourthRemainingPoints = computeRemainingUnplayedPoints(hands);
 
   const settlement = calculateSettlement({
     trueTeamInfo: state.trueTeamInfo,
@@ -249,8 +247,8 @@ export function submitPlay(
     });
   }
 
-  // Check if round ends right now (e.g. 3rd player finished with endImmediatelyOnThirdFinish)
-  if (shouldEndRound(newFinishOrder, state.config)) {
+  // Check if round ends right now (e.g. declared solo finished, or 3rd player finished)
+  if (shouldEndRound(newFinishOrder, state.config, state.declaredSeat)) {
     newCaptured[seat] += newTablePoints;
     newEventLog.push({
       seq: newEventLog.length + 1,
@@ -402,6 +400,7 @@ export function getLegalHints(obs: PlayerObservation): Combo[] {
   if (obs.currentTrick.currentTurn !== obs.viewerSeat) return [];
   return findAllLegalMoves(obs.viewerHand, obs.currentTrick.winningCombo, {
     canPlayFourTwosBomb: obs.viewerCanPlayFourTwosBomb,
+    mustIncludeCardId: obs.mustIncludeSpade3 ? 'S3' : undefined,
     config: obs.config,
   });
 }

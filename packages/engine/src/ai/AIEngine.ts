@@ -113,6 +113,7 @@ function findGuaranteedWinLead(
 
   const leads = findAllLegalMoves(hand, null, {
     canPlayFourTwosBomb: obs.viewerCanPlayFourTwosBomb,
+    mustIncludeCardId: depth === 0 && obs.mustIncludeSpade3 ? 'S3' : undefined,
     config: obs.config,
   });
 
@@ -193,6 +194,7 @@ function scoreMove(
   belief: BeliefState,
   level: AILevel,
   rng: () => number,
+  hasCleanNormalBeatingMove = false,
 ): number {
   const hand = obs.viewerHand;
   const rem = removeCards(hand, move.cards);
@@ -204,6 +206,11 @@ function scoreMove(
     return 10000;
   }
 
+  // Separate points ALREADY on the table vs points inside our own move (50K has 25 pts of its own!)
+  const existingTablePoints = obs.currentTrick.tablePoints;
+  const movePoints = sumCardPoints(move.cards);
+  const trickPoints = existingTablePoints + movePoints;
+
   // L1 Novice: crude greedy, poor bomb judgment, noisy
   if (level === 1) {
     let s = -move.mainRank * 1.4 + move.cards.length * 3.5;
@@ -212,13 +219,19 @@ function scoreMove(
     return s + (rng() - 0.5) * 18;
   }
 
-  // L2 Beginner: keeps bombs/50Ks for >=15pt tricks, sheds multi-cards first, plays actively without HandDecomposer
+  // L2 Beginner: keeps bombs/50Ks for meaningful existing table points or enemy jokers
   if (level === 2) {
-    const trickPts = obs.currentTrick.tablePoints + sumCardPoints(move.cards);
     let s = move.cards.length * 7 - move.mainRank * 1.1;
     if (move.bombTier > 0) {
-      s -= isLead ? 42 : trickPts >= 15 ? 4 : 34;
-    } else if (!isLead && move.mainRank >= 15 && trickPts < 10) {
+      const killingJoker =
+        !isLead &&
+        winningCombo.cards.some((c) => c.rank === 'BJ' || c.rank === 'SJ');
+      s -= isLead
+        ? 48
+        : existingTablePoints >= 15 || killingJoker
+          ? 6
+          : 44;
+    } else if (!isLead && move.mainRank >= 15 && existingTablePoints < 10) {
       s -= 10;
     }
     if (!isLead && winningSeat !== null && belief.seatBeliefs[winningSeat].hasShownJoker) {
@@ -232,8 +245,6 @@ function scoreMove(
   const after = decomposeHand(rem, obs.viewerCanPlayFourTwosBomb, obs.config);
   const turnDelta = before.turnCount - after.turnCount;
   const strengthDelta = after.strengthScore - before.strengthScore;
-  const movePoints = sumCardPoints(move.cards);
-  const trickPoints = obs.currentTrick.tablePoints + movePoints;
   const minOppCards = getActiveMinOpponentCards(obs, belief);
 
   let score = turnDelta * 16 + strengthDelta * 0.95;
@@ -246,16 +257,68 @@ function scoreMove(
     if (after.jokerBomb === null && before.jokerBomb !== null) score -= 55;
   }
 
-  // Bomb conservation
+  // Strategic bomb & 50K discipline: value is driven by EXISTING table points, stopping enemy jokers, or endgame threat
   if (move.bombTier > 0) {
-    const bombCost = move.bombTier * 15;
+    const is50K = move.type === 'FAKE_50K' || move.type === 'REAL_50K';
+    const bombCost =
+      move.type === 'REAL_50K'
+        ? 36
+        : move.type === 'FAKE_50K'
+          ? 28
+          : move.bombTier * 16;
+
     if (isLead) {
-      score -= bombCost + (rem.length > 4 ? 32 : 4);
+      // Never throw away 50K or bombs on lead when > 3 cards left
+      score -= bombCost + (rem.length > 3 ? 38 : 4);
     } else {
-      const danger = minOppCards <= 3 ? 38 : minOppCards <= 5 ? 16 : 0;
-      const ptsValue = trickPoints * (level >= 4 ? 1.45 : 1.25);
-      const beatingBomb = winningCombo.bombTier > 0 ? 12 : 0;
-      score += ptsValue + danger + beatingBomb - bombCost;
+      const wIsOpp =
+        winningSeat === null || belief.seatBeliefs[winningSeat].opponentProb >= 0.45;
+      const oppCards =
+        winningSeat !== null ? obs.players[winningSeat].handCount : minOppCards;
+      const emergencyStop = wIsOpp && oppCards <= 3;
+      const winningHasJoker = winningCombo.cards.some(
+        (c) => c.rank === 'BJ' || c.rank === 'SJ',
+      );
+      const viewerHasAnyJoker = hand.some(
+        (c) => c.rank === 'BJ' || c.rank === 'SJ',
+      );
+      const killingEnemyJoker =
+        winningHasJoker && (!viewerHasAnyJoker || obs.declaredSeat !== null);
+      const trappingFake50K =
+        move.type === 'REAL_50K' && winningCombo.type === 'FAKE_50K' && wIsOpp;
+
+      // Capture value uses EXISTING points on the table (never count 50K's own 25 pts as profit!)
+      const ptsValue = existingTablePoints * (level >= 4 ? 1.55 : 1.3);
+      const beatingBomb =
+        winningCombo.bombTier > 0 && wIsOpp ? 14 : 0;
+      const jokerKillBonus =
+        killingEnemyJoker && (existingTablePoints >= 5 || oppCards <= 5)
+          ? 26
+          : 0;
+      const danger = emergencyStop ? 40 : wIsOpp && oppCards <= 5 ? 14 : 0;
+
+      score += ptsValue + danger + beatingBomb + jokerKillBonus - bombCost;
+      if (trappingFake50K) score += 18;
+
+      if (
+        is50K &&
+        hasCleanNormalBeatingMove &&
+        existingTablePoints < 20 &&
+        !emergencyStop &&
+        !killingEnemyJoker
+      ) {
+        // Strong discipline: if normal cards can beat it and pot isn't huge, preserve 50K!
+        score -= 48;
+      } else if (
+        is50K &&
+        existingTablePoints < 15 &&
+        !emergencyStop &&
+        !killingEnemyJoker &&
+        !trappingFake50K
+      ) {
+        // Don't burn 50K on low-point tricks
+        score -= move.type === 'REAL_50K' ? 38 : 28;
+      }
     }
   }
 
@@ -452,6 +515,7 @@ export function decideAction(
     obs.currentTrick.winningCombo,
     {
       canPlayFourTwosBomb: obs.viewerCanPlayFourTwosBomb,
+      mustIncludeCardId: obs.mustIncludeSpade3 ? 'S3' : undefined,
       config: obs.config,
     },
   );
@@ -466,6 +530,23 @@ export function decideAction(
     obs.config,
   );
   const belief = buildBeliefState(obs);
+
+  const hasCleanNormalBeatingMove =
+    obs.currentTrick.winningCombo !== null &&
+    legalMoves.some((m) => {
+      if (m.bombTier > 0) return false;
+      const remTest = removeCards(obs.viewerHand, m.cards);
+      const afterTest = decomposeHand(
+        remTest,
+        obs.viewerCanPlayFourTwosBomb,
+        obs.config,
+      );
+      return (
+        afterTest.bombs4.length >= before.bombs4.length &&
+        afterTest.real50Ks.length >= before.real50Ks.length &&
+        (before.jokerBomb === null || afterTest.jokerBomb !== null)
+      );
+    });
 
   // L5 exact endgame solver
   if (
@@ -485,11 +566,27 @@ export function decideAction(
   if (level === 5) {
     const pre = legalMoves.map((m) => ({
       move: m,
-      score: scoreMove(m, obs, before, belief, 4, rng),
+      score: scoreMove(
+        m,
+        obs,
+        before,
+        belief,
+        4,
+        rng,
+        hasCleanNormalBeatingMove,
+      ),
     }));
     pre.sort((a, b) => b.score - a.score);
     for (const item of pre.slice(0, 7)) {
-      const fullScore = scoreMove(item.move, obs, before, belief, 5, rng);
+      const fullScore = scoreMove(
+        item.move,
+        obs,
+        before,
+        belief,
+        5,
+        rng,
+        hasCleanNormalBeatingMove,
+      );
       if (fullScore > bestScore) {
         bestScore = fullScore;
         bestMove = item.move;
@@ -497,7 +594,15 @@ export function decideAction(
     }
   } else {
     for (const m of legalMoves) {
-      const sc = scoreMove(m, obs, before, belief, level, rng);
+      const sc = scoreMove(
+        m,
+        obs,
+        before,
+        belief,
+        level,
+        rng,
+        hasCleanNormalBeatingMove,
+      );
       if (sc > bestScore) {
         bestScore = sc;
         bestMove = m;

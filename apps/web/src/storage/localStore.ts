@@ -5,12 +5,31 @@ import {
   type RuleConfig,
   type SeatIndex,
 } from '@fifty-k/engine';
+import type { BgmTrack } from '../audio/SoundEngine.js';
+
+export type TabletopTheme =
+  | 'starry'
+  | 'emerald'
+  | 'ocean'
+  | 'sunset'
+  | 'walnut';
+
+export type HandSortPreset =
+  | 'RANK_DESC'
+  | 'RANK_ASC'
+  | 'SUIT_DESC'
+  | 'COMBO_GROUP';
 
 export interface UserSettings {
   soundEnabled: boolean;
+  bgmEnabled: boolean;
+  bgmTrack: BgmTrack;
+  bgmVolume: number;
   animationsEnabled: boolean;
-  defaultSort: 'RANK' | 'SUIT';
+  defaultSort: HandSortPreset;
   aiLevel: AILevel;
+  aiPaceMs: 700 | 1200 | 1600;
+  theme: TabletopTheme;
   serverUrl: string;
   ruleConfig: RuleConfig;
 }
@@ -53,21 +72,40 @@ export interface LocalCareerStats {
 }
 
 const KEYS = {
-  SETTINGS: 'fiftyk_settings_v1',
+  SETTINGS: 'fiftyk_settings_v2',
   PROFILE: 'fiftyk_profile_v1',
   MATCHES: 'fiftyk_offline_matches_v1',
 };
 
 export function loadSettings(): UserSettings {
   try {
-    const raw = localStorage.getItem(KEYS.SETTINGS);
+    const raw =
+      localStorage.getItem(KEYS.SETTINGS) ??
+      localStorage.getItem('fiftyk_settings_v1');
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<UserSettings>;
+      const parsed = JSON.parse(raw) as Partial<
+        Omit<UserSettings, 'defaultSort'>
+      > & {
+        defaultSort?: string;
+      };
+      const sortVal: HandSortPreset =
+        parsed.defaultSort === 'SUIT' || parsed.defaultSort === 'SUIT_DESC'
+          ? 'SUIT_DESC'
+          : parsed.defaultSort === 'RANK_ASC'
+            ? 'RANK_ASC'
+            : parsed.defaultSort === 'COMBO_GROUP'
+              ? 'COMBO_GROUP'
+              : 'RANK_DESC';
       return {
         soundEnabled: parsed.soundEnabled ?? true,
+        bgmEnabled: parsed.bgmEnabled ?? true,
+        bgmTrack: parsed.bgmTrack ?? 'jazz-table',
+        bgmVolume: parsed.bgmVolume ?? 0.25,
         animationsEnabled: parsed.animationsEnabled ?? true,
-        defaultSort: parsed.defaultSort ?? 'RANK',
+        defaultSort: sortVal,
         aiLevel: parsed.aiLevel ?? 3,
+        aiPaceMs: parsed.aiPaceMs ?? 1200,
+        theme: parsed.theme ?? 'starry',
         serverUrl: parsed.serverUrl ?? '',
         ruleConfig: {
           ...DEFAULT_RULE_CONFIG,
@@ -80,9 +118,14 @@ export function loadSettings(): UserSettings {
   }
   return {
     soundEnabled: true,
+    bgmEnabled: true,
+    bgmTrack: 'jazz-table',
+    bgmVolume: 0.25,
     animationsEnabled: true,
-    defaultSort: 'RANK',
+    defaultSort: 'RANK_DESC',
     aiLevel: 3,
+    aiPaceMs: 1200,
+    theme: 'starry',
     serverUrl: '',
     ruleConfig: { ...DEFAULT_RULE_CONFIG },
   };

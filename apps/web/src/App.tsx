@@ -15,6 +15,8 @@ import {
   loadSettings,
   saveProfile,
   saveSettings,
+  type HandSortPreset,
+  type TabletopTheme,
   type UserSettings,
 } from './storage/localStore.js';
 
@@ -23,6 +25,22 @@ type RouteView =
   | { name: 'OFFLINE' }
   | { name: 'ONLINE'; intent: OnlineEntryIntent }
   | { name: 'STATS' };
+
+const THEME_CYCLE: TabletopTheme[] = [
+  'starry',
+  'emerald',
+  'ocean',
+  'sunset',
+  'walnut',
+];
+
+const THEME_NAMES: Record<TabletopTheme, string> = {
+  starry: '深空星河',
+  emerald: '经典翡翠',
+  ocean: '深海极光',
+  sunset: '琥珀黄昏',
+  walnut: '暗雅胡桃',
+};
 
 function detectInitialRoomCode(): string | null {
   const params = new URLSearchParams(window.location.search);
@@ -41,9 +59,16 @@ export function App() {
   const [settings, setSettings] = useState<UserSettings>(() => {
     const s = loadSettings();
     SoundEngine.setEnabled(s.soundEnabled);
+    SoundEngine.setBgmConfig({
+      enabled: s.bgmEnabled,
+      track: s.bgmTrack,
+      volume: s.bgmVolume,
+    });
     return s;
   });
-  const [nickname, setNickname] = useState(() => loadProfile().nickname || '牌友');
+  const [nickname, setNickname] = useState(
+    () => loadProfile().nickname || '牌友',
+  );
   const [view, setView] = useState<RouteView>(() => {
     const code = detectInitialRoomCode();
     return code
@@ -86,12 +111,28 @@ export function App() {
     setSettings(next);
     saveSettings(next);
     SoundEngine.setEnabled(next.soundEnabled);
+    SoundEngine.setBgmConfig({
+      enabled: next.bgmEnabled,
+      track: next.bgmTrack,
+      volume: next.bgmVolume,
+    });
   };
 
   const updateNickname = (nick: string) => {
     setNickname(nick);
     const p = loadProfile();
     saveProfile({ ...p, nickname: nick });
+  };
+
+  const handleCycleTheme = () => {
+    const idx = THEME_CYCLE.indexOf(settings.theme);
+    const nextTheme = THEME_CYCLE[(idx + 1) % THEME_CYCLE.length];
+    updateSettings({ ...settings, theme: nextTheme });
+    triggerToast(`已切换主题：${THEME_NAMES[nextTheme]}`);
+  };
+
+  const handleChangeSortPreset = (preset: HandSortPreset) => {
+    updateSettings({ ...settings, defaultSort: preset });
   };
 
   const exitToHome = () => {
@@ -103,14 +144,28 @@ export function App() {
   };
 
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      data-theme={settings.theme}
+      style={{ background: 'var(--bg-felt)' }}
+    >
+      <div className="theme-layer" />
+
       {view.name === 'HOME' && (
         <HomeScreen
           aiLevel={settings.aiLevel}
           nickname={nickname}
+          theme={settings.theme}
+          bgmEnabled={settings.bgmEnabled}
           onChangeAiLevel={(lvl: AILevel) =>
             updateSettings({ ...settings, aiLevel: lvl })
           }
+          onCycleTheme={handleCycleTheme}
+          onToggleBgm={() => {
+            const next = !settings.bgmEnabled;
+            updateSettings({ ...settings, bgmEnabled: next });
+            triggerToast(next ? '已开启牌桌背景音乐' : '已静音背景音乐');
+          }}
           onStartOffline={() => setView({ name: 'OFFLINE' })}
           onCreateOnlineRoom={(preset) =>
             setView({ name: 'ONLINE', intent: { mode: 'CREATE', preset } })
@@ -128,6 +183,8 @@ export function App() {
         <OfflineGamePage
           settings={settings}
           nickname={nickname}
+          onChangeSortPreset={handleChangeSortPreset}
+          onCycleTheme={handleCycleTheme}
           onOpenRules={() => setShowRules(true)}
           onOpenSettings={() => setShowSettings(true)}
           onExit={exitToHome}
@@ -139,6 +196,8 @@ export function App() {
         <OnlineGamePage
           intent={view.intent}
           settings={settings}
+          onChangeSortPreset={handleChangeSortPreset}
+          onCycleTheme={handleCycleTheme}
           onOpenRules={() => setShowRules(true)}
           onOpenSettings={() => setShowSettings(true)}
           onExit={exitToHome}

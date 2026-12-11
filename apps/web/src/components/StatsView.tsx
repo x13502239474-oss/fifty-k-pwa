@@ -177,8 +177,9 @@ export function StatsView({ onBack }: StatsViewProps) {
       {selectedReplay && (
         <ReplayViewer
           replay={selectedReplay.replay}
-          nicknames={(['座位 1', '座位 2', '座位 3', '座位 4'].map((d, idx) =>
-            idx === selectedReplay.viewerSeat ? '你' : `AI ${idx + 1}`,
+          nicknames={(['你', '林深 (右家)', '苏明 (对家)', '陈默 (左家)'].map(
+            (name, idx) =>
+              idx === selectedReplay.viewerSeat ? '你' : name,
           ) as [string, string, string, string])}
           onClose={() => setSelectedReplay(null)}
         />

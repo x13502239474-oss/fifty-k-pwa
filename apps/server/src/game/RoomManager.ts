@@ -294,6 +294,57 @@ export class RoomManager {
     return { ok: true };
   }
 
+  redealRound(
+    roomCode: string,
+    requesterId: string,
+  ): { ok: true } | { ok: false; code: string; reason: string } {
+    const ctx = this.rooms.get(roomCode.toUpperCase());
+    if (!ctx || !ctx.gameState) {
+      return { ok: false, code: 'NO_ACTIVE_GAME', reason: '当前尚未开局' };
+    }
+    if (requesterId !== ctx.room.hostPlayerId) {
+      return { ok: false, code: 'NOT_HOST', reason: '仅房主可执行重新发牌' };
+    }
+
+    this.clearTurnTimers(ctx);
+    const dealStarter = ctx.gameState.dealStarter;
+    ctx.gameState = GameEngine.createRound({
+      roundNumber: ctx.room.roundNumber,
+      dealStarter,
+      rng: cryptoRng,
+      config: ctx.room.config.ruleConfig,
+    });
+    ctx.actionSeq++;
+
+    this.broadcastAllGameStates(ctx);
+    this.io.to(ctx.room.roomCode).emit('room:redealt', {
+      roundNumber: ctx.room.roundNumber,
+    });
+    this.scheduleNextTurnIfNeeded(ctx);
+    return { ok: true };
+  }
+
+  requestRedeal(
+    roomCode: string,
+    requesterId: string,
+  ): { ok: true } | { ok: false; code: string; reason: string } {
+    const ctx = this.rooms.get(roomCode.toUpperCase());
+    if (!ctx || !ctx.gameState) {
+      return { ok: false, code: 'NO_ACTIVE_GAME', reason: '当前尚未开局' };
+    }
+    const seat = ctx.room.seats.find(
+      (s) => s.kind === 'HUMAN' && s.playerId === requesterId,
+    );
+    if (!seat) {
+      return { ok: false, code: 'NOT_IN_ROOM', reason: '你不在当前房间座位中' };
+    }
+    this.io.to(ctx.room.roomCode).emit('room:redeal_requested', {
+      nickname: seat.nickname,
+      seat: seat.seat,
+    });
+    return { ok: true };
+  }
+
   submitDeclaration(
     roomCode: string,
     playerId: string,
@@ -485,9 +536,14 @@ export class RoomManager {
     if (gs.currentTrick.winningCombo !== null) {
       ctx.gameState = GameEngine.submitPass(gs, expectedSeat);
     } else {
-      // Must lead something: pick smallest legal combo
+      // Must lead something: pick smallest legal combo (respecting S3 on opening non-declared lead)
+      const mustS3 =
+        gs.declaredSeat === null &&
+        gs.currentTrick.trickNumber === 1 &&
+        gs.currentTrick.plays.length === 0;
       const moves = findAllLegalMoves(gs.hands[expectedSeat], null, {
         canPlayFourTwosBomb: false,
+        mustIncludeCardId: mustS3 ? 'S3' : undefined,
         config: gs.config,
       });
       const smallest = moves.sort((a, b) => a.mainRank - b.mainRank)[0];

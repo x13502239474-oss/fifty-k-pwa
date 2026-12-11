@@ -1,0 +1,228 @@
+/* Authentic Chinese Poker Card Craft (57:88 classic ratio, linen stock, condensed corner index) */
+
+.poker-card {
+  width: 58px;
+  height: 90px;
+  border-radius: 7px;
+  background: linear-gradient(165deg, #ffffff 0%, #f9f7f1 55%, #f0ece1 100%);
+  border: 1px solid #d7d1c3;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.85) inset,
+    0 3px 8px rgba(0, 0, 0, 0.44),
+    0 1px 2px rgba(0, 0, 0, 0.35);
+  color: #16181f;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 3px 4px;
+  flex-shrink: 0;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.14s ease, border-color 0.14s ease;
+  touch-action: none;
+  overflow: hidden;
+}
+
+.poker-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.015) 50%,
+      transparent 50%
+    ),
+    linear-gradient(rgba(0, 0, 0, 0.015) 50%, transparent 50%);
+  background-size: 3px 3px;
+  pointer-events: none;
+}
+
+.poker-card.red {
+  color: #c61d2a;
+}
+
+.poker-card.joker-big {
+  background: linear-gradient(165deg, #fffdf8 0%, #fbf0da 100%);
+  color: #c61d2a;
+  border-color: #d6a456;
+}
+
+.poker-card.joker-small {
+  background: linear-gradient(165deg, #fbfcfe 0%, #eaedf3 100%);
+  color: #1f2937;
+  border-color: #9ba7b8;
+}
+
+.poker-card.selected {
+  transform: translateY(-18px);
+  border: 2px solid var(--accent-amber-bright);
+  box-shadow:
+    0 0 0 2px rgba(226, 180, 98, 0.3),
+    0 12px 24px rgba(0, 0, 0, 0.62);
+}
+
+.poker-card.must-s3-glow {
+  border-color: #e2b462;
+  box-shadow:
+    0 0 0 2px rgba(226, 180, 98, 0.35),
+    0 4px 10px rgba(0, 0, 0, 0.45);
+}
+
+.poker-card.small {
+  width: 42px;
+  height: 64px;
+  padding: 2px 3px;
+  border-radius: 5px;
+}
+
+.poker-card.mini {
+  width: 28px;
+  height: 42px;
+  padding: 1px 2px;
+  border-radius: 4px;
+}
+
+@media (min-width: 900px) {
+  .poker-card.hand-size {
+    width: 72px;
+    height: 110px;
+    padding: 4px 6px;
+    border-radius: 8px;
+  }
+}
+
+.card-corner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 0.95;
+  width: 15px;
+  z-index: 2;
+}
+
+.card-corner-bottom {
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  transform: rotate(180deg);
+}
+
+.poker-card.small .card-corner-bottom,
+.poker-card.mini .card-corner-bottom {
+  display: none;
+}
+
+.card-rank {
+  font-family: 'Arial Narrow', 'DIN Condensed', 'SF Pro Display', sans-serif;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.8px;
+}
+
+.poker-card.hand-size .card-rank {
+  font-size: 16px;
+}
+
+@media (min-width: 900px) {
+  .poker-card.hand-size .card-rank {
+    font-size: 18px;
+  }
+}
+
+.poker-card.small .card-rank {
+  font-size: 12px;
+}
+
+.poker-card.mini .card-rank {
+  font-size: 9px;
+}
+
+.card-suit {
+  font-size: 11px;
+  margin-top: 1px;
+}
+
+.poker-card.small .card-suit {
+  font-size: 10px;
+}
+
+.poker-card.mini .card-suit {
+  font-size: 8px;
+}
+
+.card-inner-frame {
+  position: absolute;
+  inset: 7px 14px;
+  border: 1px solid rgba(22, 24, 31, 0.12);
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.poker-card.red .card-inner-frame {
+  border-color: rgba(198, 29, 42, 0.15);
+}
+
+.poker-card.small .card-inner-frame,
+.poker-card.mini .card-inner-frame {
+  inset: 4px;
+  border: none;
+}
+
+.card-center-art {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.card-point-badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(212, 163, 89, 0.22);
+  border: 1px solid rgba(180, 128, 42, 0.35);
+  color: #7c5112;
+  z-index: 3;
+}
+
+.poker-card.mini .card-point-badge {
+  display: none;
+}
+
+/* Classic Chinese Poker Woven Lattice Card Back */
+.card-back-classic {
+  width: 14px;
+  height: 20px;
+  border-radius: 3px;
+  background-color: #fcfbf7;
+  padding: 2px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.card-back-classic::after {
+  content: '';
+  width: 100%;
+  height: 100%;
+  border-radius: 1.5px;
+  background:
+    repeating-linear-gradient(
+      45deg,
+      #1b467a 0px,
+      #1b467a 2px,
+      #275c9c 2px,
+      #275c9c 4px
+    );
+  border: 1px solid #163963;
+}

@@ -8,7 +8,11 @@ import type {
 } from '@fifty-k/engine';
 import { ArrowLeft, WifiOff } from 'lucide-react';
 import { SoundEngine } from '../audio/SoundEngine.js';
-import { GameTable, type SeatMetaDisplay } from '../components/GameTable.js';
+import {
+  GameTable,
+  type SeatMetaDisplay,
+  type TrickHoldSnapshot,
+} from '../components/GameTable.js';
 import { LobbyRoom } from '../components/LobbyRoom.js';
 import { ReplayViewer } from '../components/ReplayViewer.js';
 import { SettlementModal } from '../components/SettlementModal.js';
@@ -22,6 +26,7 @@ import {
   appendLocalMatch,
   loadProfile,
   saveProfile,
+  type HandSortPreset,
   type UserSettings,
 } from '../storage/localStore.js';
 
@@ -32,6 +37,8 @@ export type OnlineEntryIntent =
 interface OnlineGamePageProps {
   intent: OnlineEntryIntent;
   settings: UserSettings;
+  onChangeSortPreset: (preset: HandSortPreset) => void;
+  onCycleTheme: () => void;
   onOpenRules: () => void;
   onOpenSettings: () => void;
   onExit: () => void;
@@ -41,6 +48,8 @@ interface OnlineGamePageProps {
 export function OnlineGamePage({
   intent,
   settings,
+  onChangeSortPreset,
+  onCycleTheme,
   onOpenRules,
   onOpenSettings,
   onExit,
@@ -62,6 +71,7 @@ export function OnlineGamePage({
   );
   const [room, setRoom] = useState<RoomState | null>(null);
   const [obs, setObs] = useState<PlayerObservation | null>(null);
+  const [trickHold, setTrickHold] = useState<TrickHoldSnapshot | null>(null);
   const [turnDeadlineAt, setTurnDeadlineAt] = useState<number | null>(null);
   const [turnRemainingSec, setTurnRemainingSec] = useState<number | null>(null);
   const [replay, setReplay] = useState<ReplayRecord | null>(null);
@@ -73,6 +83,12 @@ export function OnlineGamePage({
   );
   const obsRef = useRef<PlayerObservation | null>(null);
   obsRef.current = obs;
+
+  useEffect(() => {
+    if (!trickHold) return;
+    const t = setTimeout(() => setTrickHold(null), 1350);
+    return () => clearTimeout(t);
+  }, [trickHold]);
 
   useEffect(() => {
     if (!turnDeadlineAt) {
@@ -147,13 +163,25 @@ export function OnlineGamePage({
         setRoom(payload.room);
       });
 
+      socket.on('room:redealt', () => {
+        SoundEngine.playDeal();
+        setTrickHold(null);
+        setReplay(null);
+        setShowReplay(false);
+        onToast('房主已重新发牌');
+      });
+
       socket.on(
-        'room:dissolved',
-        (payload: { reason?: string }) => {
-          onToast(payload.reason || '房间已解散');
-          onExit();
+        'room:redeal_requested',
+        (payload: { nickname: string }) => {
+          onToast(`${payload.nickname} 请求重新发牌`);
         },
       );
+
+      socket.on('room:dissolved', (payload: { reason?: string }) => {
+        onToast(payload.reason || '房间已解散');
+        onExit();
+      });
 
       socket.on(
         'game:state',
@@ -161,49 +189,80 @@ export function OnlineGamePage({
           observation: PlayerObservation;
           turnDeadlineAt: number | null;
         }) => {
-          setObs(payload.observation);
+          const prevObs = obsRef.current;
+          const nextObs = payload.observation;
+          const lastEv = nextObs.eventLog[nextObs.eventLog.length - 1];
+          if (
+            prevObs &&
+            prevObs.roundId === nextObs.roundId &&
+            nextObs.phase === 'PLAYING' &&
+            lastEv &&
+            lastEv.type === 'TRICK_END'
+          ) {
+            const prevPassEv = nextObs.eventLog[nextObs.eventLog.length - 2];
+            const snapshotTrick =
+              prevPassEv && prevPassEv.type === 'PASS'
+                ? {
+                    ...prevObs.currentTrick,
+                    plays: [
+                      ...prevObs.currentTrick.plays,
+                      {
+                        seat: prevPassEv.seat,
+                        action: 'PASS' as const,
+                        combo: null,
+                      },
+                    ],
+                  }
+                : prevObs.currentTrick;
+            setTrickHold({
+              trick: snapshotTrick,
+              winner: lastEv.winner,
+              pointsWon: lastEv.pointsWon,
+              windPassed: lastEv.windPassed,
+            });
+          } else if (prevObs?.roundId !== nextObs.roundId) {
+            SoundEngine.playDeal();
+          }
+          setObs(nextObs);
           setTurnDeadlineAt(payload.turnDeadlineAt);
         },
       );
 
-      socket.on(
-        'game:finished',
-        async (payload: { matchId: string }) => {
-          const curObs = obsRef.current;
-          if (curObs) {
-            const selfDelta =
-              curObs.settlement?.seatScoreDeltas[curObs.viewerSeat] ?? 0;
-            SoundEngine.playVictory(selfDelta >= 0);
-          }
-          try {
-            const base = resolveBackendUrl();
-            const res = await fetch(`${base}/api/replays/${payload.matchId}`);
-            if (res.ok) {
-              const body = (await res.json()) as { replay: ReplayRecord };
-              setReplay(body.replay);
-              if (curObs && body.replay.settlement) {
-                const s = body.replay.settlement;
-                appendLocalMatch({
-                  id: payload.matchId,
-                  source: 'ONLINE',
-                  aiLevel: settings.aiLevel,
-                  viewerSeat: curObs.viewerSeat,
-                  modeActual: s.mode,
-                  finishPlace: s.finishOrder.indexOf(curObs.viewerSeat) + 1,
-                  capturedPoints: s.capturedBySeat[curObs.viewerSeat],
-                  scoreDelta: s.seatScoreDeltas[curObs.viewerSeat],
-                  wasDeclaredSolo: s.declaredSeat === curObs.viewerSeat,
-                  wasDualJoker: s.dualJokerSeat === curObs.viewerSeat,
-                  timestamp: Date.now(),
-                  replay: body.replay,
-                });
-              }
+      socket.on('game:finished', async (payload: { matchId: string }) => {
+        const curObs = obsRef.current;
+        if (curObs) {
+          const selfDelta =
+            curObs.settlement?.seatScoreDeltas[curObs.viewerSeat] ?? 0;
+          SoundEngine.playVictory(selfDelta >= 0);
+        }
+        try {
+          const base = resolveBackendUrl();
+          const res = await fetch(`${base}/api/replays/${payload.matchId}`);
+          if (res.ok) {
+            const body = (await res.json()) as { replay: ReplayRecord };
+            setReplay(body.replay);
+            if (curObs && body.replay.settlement) {
+              const s = body.replay.settlement;
+              appendLocalMatch({
+                id: payload.matchId,
+                source: 'ONLINE',
+                aiLevel: settings.aiLevel,
+                viewerSeat: curObs.viewerSeat,
+                modeActual: s.mode,
+                finishPlace: s.finishOrder.indexOf(curObs.viewerSeat) + 1,
+                capturedPoints: s.capturedBySeat[curObs.viewerSeat],
+                scoreDelta: s.seatScoreDeltas[curObs.viewerSeat],
+                wasDeclaredSolo: s.declaredSeat === curObs.viewerSeat,
+                wasDualJoker: s.dualJokerSeat === curObs.viewerSeat,
+                timestamp: Date.now(),
+                replay: body.replay,
+              });
             }
-          } catch {
-            // ignore replay fetch error
           }
-        },
-      );
+        } catch {
+          // ignore
+        }
+      });
     } catch (err) {
       setConnecting(false);
       setErrorMsg((err as Error).message);
@@ -285,7 +344,13 @@ export function OnlineGamePage({
         <div className="container-narrow" style={{ paddingTop: 28 }}>
           <div className="panel" style={{ display: 'grid', gap: 14 }}>
             <h3 style={{ margin: 0, color: '#f79797' }}>无法进入联机房间</h3>
-            <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+            <div
+              style={{
+                fontSize: 13,
+                color: 'var(--text-secondary)',
+                lineHeight: 1.6,
+              }}
+            >
               {errorMsg}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
@@ -306,7 +371,10 @@ export function OnlineGamePage({
   if (connecting || !room || !playerId) {
     return (
       <div className="scroll-screen">
-        <div className="container-narrow" style={{ paddingTop: 40, textAlign: 'center' }}>
+        <div
+          className="container-narrow"
+          style={{ paddingTop: 40, textAlign: 'center' }}
+        >
           <div className="panel">正在连接实时联机服务器...</div>
         </div>
       </div>
@@ -387,8 +455,36 @@ export function OnlineGamePage({
         obs={obs}
         seatMetas={seatMetas}
         animationsEnabled={settings.animationsEnabled}
-        defaultSort={settings.defaultSort}
+        sortPreset={settings.defaultSort}
+        onChangeSortPreset={onChangeSortPreset}
+        theme={settings.theme}
+        onCycleTheme={onCycleTheme}
         turnRemainingSec={turnRemainingSec}
+        trickHoldSnapshot={trickHold}
+        canDirectRedeal={isHost}
+        onRedeal={async () => {
+          if (!socketRef.current) return;
+          if (isHost) {
+            if (
+              obs.phase === 'PLAYING' &&
+              obs.eventLog.length > 2 &&
+              !window.confirm('当前对局正在进行，确定要重新发牌吗？')
+            ) {
+              return;
+            }
+            const res = await emitWithAck<{ ok: boolean; reason?: string }>(
+              socketRef.current,
+              'game:redeal',
+              { roomCode: room.roomCode },
+            );
+            if (!res.ok && res.reason) onToast(res.reason);
+          } else {
+            await emitWithAck(socketRef.current, 'game:redeal_request', {
+              roomCode: room.roomCode,
+            });
+            onToast('已向房主发送重发请求');
+          }
+        }}
         onDeclare={async (declare) => {
           if (!socketRef.current) return;
           const res = await emitWithAck<{ ok: boolean; reason?: string }>(
@@ -436,6 +532,7 @@ export function OnlineGamePage({
           onNextRound={async () => {
             if (!socketRef.current) return;
             setReplay(null);
+            setTrickHold(null);
             const res = await emitWithAck<{ ok: boolean; reason?: string }>(
               socketRef.current,
               'game:next_round',

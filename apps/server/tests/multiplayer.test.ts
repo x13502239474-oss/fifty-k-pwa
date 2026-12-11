@@ -301,15 +301,24 @@ describe('Authoritative Multiplayer Server (Spec 17.5)', () => {
       const waitUpdates = clients.map((c) => waitForEvent(c.socket, 'game:state'));
 
       if (obs.currentTrick.winningCombo === null) {
-        const smallest = [...obs.viewerHand].sort(
-          (a, b) => a.rankValue - b.rankValue,
-        )[0];
-        const r = await emitAck<{ ok: boolean }>(
-          clients[turn].socket,
-          'game:play',
-          { roomCode: code, cardIds: [smallest.id] },
-        );
-        expect(r.ok).toBe(true);
+        if (obs.mustIncludeSpade3) {
+          const r = await emitAck<{ ok: boolean }>(
+            clients[turn].socket,
+            'game:play',
+            { roomCode: code, cardIds: ['S3'] },
+          );
+          expect(r.ok).toBe(true);
+        } else {
+          const smallest = [...obs.viewerHand].sort(
+            (a, b) => a.rankValue - b.rankValue,
+          )[0];
+          const r = await emitAck<{ ok: boolean }>(
+            clients[turn].socket,
+            'game:play',
+            { roomCode: code, cardIds: [smallest.id] },
+          );
+          expect(r.ok).toBe(true);
+        }
       } else if (obs.currentTrick.winningCombo.type === 'SINGLE') {
         const beat = [...obs.viewerHand]
           .sort((a, b) => a.rankValue - b.rankValue)
@@ -403,8 +412,12 @@ describe('Authoritative Multiplayer Server (Spec 17.5)', () => {
         await emitAck(c.socket, 'game:declare', { roomCode: code, declare: false });
       } else if (obs.phase === 'PLAYING' && obs.currentTrick.currentTurn === obs.viewerSeat) {
         if (obs.currentTrick.winningCombo === null) {
-          const smallest = [...obs.viewerHand].sort((a, b) => a.rankValue - b.rankValue)[0];
-          await emitAck(c.socket, 'game:play', { roomCode: code, cardIds: [smallest.id] });
+          if (obs.mustIncludeSpade3) {
+            await emitAck(c.socket, 'game:play', { roomCode: code, cardIds: ['S3'] });
+          } else {
+            const smallest = [...obs.viewerHand].sort((a, b) => a.rankValue - b.rankValue)[0];
+            await emitAck(c.socket, 'game:play', { roomCode: code, cardIds: [smallest.id] });
+          }
         } else {
           await emitAck(c.socket, 'game:pass', { roomCode: code });
         }
@@ -423,5 +436,27 @@ describe('Authoritative Multiplayer Server (Spec 17.5)', () => {
 
     const fin = await finishedP;
     expect(fin.matchId).toBeTruthy();
+
+    // Test host redeal & non-host rejection
+    const nonHostRedeal = await emitAck<{ ok: boolean; code: string }>(
+      c1.socket,
+      'game:redeal',
+      { roomCode: code },
+    );
+    expect(nonHostRedeal.ok).toBe(false);
+    expect(nonHostRedeal.code).toBe('NOT_HOST');
+
+    const redealtP = waitForEvent<{ observation: PlayerObservation }>(
+      c0.socket,
+      'game:state',
+    );
+    const hostRedeal = await emitAck<{ ok: boolean }>(
+      c0.socket,
+      'game:redeal',
+      { roomCode: code },
+    );
+    expect(hostRedeal.ok).toBe(true);
+    const redealtObs = await redealtP;
+    expect(redealtObs.observation.phase).toBe('DECLARATION');
   });
 });

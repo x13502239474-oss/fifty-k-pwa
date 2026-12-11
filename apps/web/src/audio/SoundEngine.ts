@@ -1,13 +1,62 @@
+type SfxKey =
+  | 'tap'
+  | 'play1'
+  | 'play2'
+  | 'play3'
+  | 'combo'
+  | 'fiftyk'
+  | 'bomb'
+  | 'deal'
+  | 'pass'
+  | 'score';
+
+export type BgmTrack = 'jazz-table' | 'midnight-lounge';
+
+const SFX_PATHS: Record<SfxKey, string> = {
+  tap: './audio/sfx/tap.mp3',
+  play1: './audio/sfx/play1.mp3',
+  play2: './audio/sfx/play2.mp3',
+  play3: './audio/sfx/play3.mp3',
+  combo: './audio/sfx/combo.mp3',
+  fiftyk: './audio/sfx/fiftyk.mp3',
+  bomb: './audio/sfx/bomb.mp3',
+  deal: './audio/sfx/deal.mp3',
+  pass: './audio/sfx/pass.mp3',
+  score: './audio/sfx/score.mp3',
+};
+
+const BGM_PATHS: Record<BgmTrack, string> = {
+  'jazz-table': './audio/bgm/jazz-table.mp3',
+  'midnight-lounge': './audio/bgm/midnight-lounge.mp3',
+};
+
 class SoundEngineImpl {
   private ctx: AudioContext | null = null;
-  private enabled = true;
+  private sfxBuffers = new Map<SfxKey, AudioBuffer>();
+  private loadingBuffers = new Map<SfxKey, Promise<AudioBuffer | null>>();
+  private sfxEnabled = true;
+  private sfxVolume = 0.85;
 
-  setEnabled(enabled: boolean): void {
-    this.enabled = enabled;
+  private bgmAudio: HTMLAudioElement | null = null;
+  private bgmEnabled = true;
+  private bgmTrack: BgmTrack = 'jazz-table';
+  private bgmVolume = 0.25;
+  private unlocked = false;
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      const unlockHandler = () => {
+        this.unlock();
+        window.removeEventListener('pointerdown', unlockHandler);
+        window.removeEventListener('keydown', unlockHandler);
+      };
+      window.addEventListener('pointerdown', unlockHandler, { passive: true });
+      window.addEventListener('keydown', unlockHandler, { passive: true });
+    }
   }
 
   private getContext(): AudioContext | null {
-    if (!this.enabled || typeof window === 'undefined') return null;
+    if (typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AC =
         window.AudioContext ||
@@ -17,83 +66,195 @@ class SoundEngineImpl {
       this.ctx = new AC();
     }
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
 
-  private tone(
-    freq: number,
-    duration: number,
-    type: OscillatorType = 'sine',
-    gainPeak = 0.08,
-    delay = 0,
+  unlock(): void {
+    this.unlocked = true;
+    this.getContext();
+    this.preloadCoreSfx();
+    this.syncBgmPlayback();
+  }
+
+  private preloadCoreSfx(): void {
+    const keys: SfxKey[] = [
+      'tap',
+      'play1',
+      'play2',
+      'play3',
+      'combo',
+      'fiftyk',
+      'bomb',
+      'deal',
+      'pass',
+      'score',
+    ];
+    for (const k of keys) {
+      void this.loadSfxBuffer(k);
+    }
+  }
+
+  private async loadSfxBuffer(key: SfxKey): Promise<AudioBuffer | null> {
+    const cached = this.sfxBuffers.get(key);
+    if (cached) return cached;
+    const inflight = this.loadingBuffers.get(key);
+    if (inflight) return inflight;
+
+    const p = (async () => {
+      try {
+        const ctx = this.getContext();
+        if (!ctx) return null;
+        const res = await fetch(SFX_PATHS[key]);
+        if (!res.ok) return null;
+        const arr = await res.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(arr);
+        this.sfxBuffers.set(key, decoded);
+        return decoded;
+      } catch {
+        return null;
+      } finally {
+        this.loadingBuffers.delete(key);
+      }
+    })();
+    this.loadingBuffers.set(key, p);
+    return p;
+  }
+
+  setEnabled(enabled: boolean): void {
+    this.sfxEnabled = enabled;
+  }
+
+  setBgmConfig(config: {
+    enabled: boolean;
+    track: BgmTrack;
+    volume?: number;
+  }): void {
+    const trackChanged = config.track !== this.bgmTrack;
+    this.bgmEnabled = config.enabled;
+    this.bgmTrack = config.track;
+    if (config.volume !== undefined) {
+      this.bgmVolume = Math.max(0, Math.min(1, config.volume));
+    }
+    if (trackChanged && this.bgmAudio) {
+      this.bgmAudio.pause();
+      this.bgmAudio = null;
+    }
+    this.syncBgmPlayback();
+  }
+
+  private syncBgmPlayback(): void {
+    if (typeof window === 'undefined') return;
+    if (!this.bgmEnabled) {
+      if (this.bgmAudio) {
+        this.bgmAudio.pause();
+      }
+      return;
+    }
+    if (!this.unlocked) return;
+
+    if (!this.bgmAudio) {
+      const audio = new Audio(BGM_PATHS[this.bgmTrack]);
+      audio.loop = true;
+      audio.volume = this.bgmVolume;
+      this.bgmAudio = audio;
+    } else {
+      this.bgmAudio.volume = this.bgmVolume;
+    }
+
+    if (this.bgmAudio.paused) {
+      void this.bgmAudio.play().catch(() => {});
+    }
+  }
+
+  private playSfx(
+    key: SfxKey,
+    volumeMult = 1.0,
+    rateMin = 0.96,
+    rateMax = 1.04,
   ): void {
+    if (!this.sfxEnabled || typeof window === 'undefined') return;
     const ctx = this.getContext();
     if (!ctx) return;
-    const t = ctx.currentTime + delay;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, t);
-    gain.gain.setValueAtTime(0.001, t);
-    gain.gain.exponentialRampToValueAtTime(gainPeak, t + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0008, t + duration);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(t);
-    osc.stop(t + duration + 0.02);
+
+    const buffer = this.sfxBuffers.get(key);
+    if (!buffer) {
+      void this.loadSfxBuffer(key).then((loaded) => {
+        if (loaded) this.playBuffer(ctx, loaded, volumeMult, rateMin, rateMax);
+      });
+      return;
+    }
+    this.playBuffer(ctx, buffer, volumeMult, rateMin, rateMax);
+  }
+
+  private playBuffer(
+    ctx: AudioContext,
+    buffer: AudioBuffer,
+    volumeMult: number,
+    rateMin: number,
+    rateMax: number,
+  ): void {
+    try {
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.playbackRate.value =
+        rateMin + Math.random() * (rateMax - rateMin);
+      const gain = ctx.createGain();
+      gain.gain.value = Math.min(1, this.sfxVolume * volumeMult);
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      source.start();
+    } catch {
+      // ignore playback issues
+    }
   }
 
   playTap(): void {
-    this.tone(540, 0.045, 'triangle', 0.05);
+    this.playSfx('tap', 0.45, 0.95, 1.06);
   }
 
   playDeal(): void {
-    this.tone(360, 0.06, 'sine', 0.04);
-    this.tone(440, 0.06, 'sine', 0.04, 0.05);
+    this.playSfx('deal', 0.85, 0.98, 1.02);
   }
 
-  playCard(): void {
-    this.tone(320, 0.07, 'triangle', 0.08);
-    this.tone(480, 0.07, 'sine', 0.05, 0.025);
+  playCard(cardCount = 1): void {
+    if (cardCount >= 2) {
+      this.playSfx('combo', 0.9, 0.95, 1.04);
+    } else {
+      const variants: SfxKey[] = ['play1', 'play2', 'play3'];
+      const pick = variants[Math.floor(Math.random() * variants.length)];
+      this.playSfx(pick, 0.9, 0.94, 1.06);
+    }
   }
 
   playPass(): void {
-    this.tone(210, 0.09, 'sine', 0.05);
+    this.playSfx('pass', 0.65, 0.95, 1.05);
   }
 
   play50K(): void {
-    this.tone(440, 0.14, 'triangle', 0.09, 0);
-    this.tone(554, 0.14, 'triangle', 0.09, 0.06);
-    this.tone(659, 0.22, 'triangle', 0.11, 0.12);
+    this.playSfx('fiftyk', 1.0, 0.98, 1.03);
   }
 
   playBomb(): void {
-    this.tone(110, 0.24, 'sawtooth', 0.11, 0);
-    this.tone(72, 0.28, 'sine', 0.14, 0.04);
+    this.playSfx('bomb', 1.0, 0.95, 1.03);
   }
 
   playJokerBomb(): void {
-    this.tone(130, 0.26, 'sawtooth', 0.1, 0);
-    this.tone(523, 0.18, 'triangle', 0.09, 0.05);
-    this.tone(784, 0.28, 'triangle', 0.1, 0.12);
+    this.playSfx('bomb', 1.0, 0.92, 0.98);
+    setTimeout(() => this.playSfx('fiftyk', 0.85, 1.02, 1.06), 110);
   }
 
   playDeclare(): void {
-    this.tone(392, 0.14, 'triangle', 0.1, 0);
-    this.tone(587, 0.24, 'triangle', 0.11, 0.09);
+    this.playSfx('score', 0.95, 0.98, 1.02);
+  }
+
+  playScore(): void {
+    this.playSfx('score', 0.8, 0.98, 1.04);
   }
 
   playVictory(win: boolean): void {
-    if (win) {
-      this.tone(523, 0.14, 'triangle', 0.09, 0);
-      this.tone(659, 0.14, 'triangle', 0.09, 0.09);
-      this.tone(784, 0.26, 'triangle', 0.11, 0.18);
-    } else {
-      this.tone(330, 0.16, 'sine', 0.07, 0);
-      this.tone(262, 0.25, 'sine', 0.07, 0.12);
-    }
+    this.playSfx(win ? 'score' : 'pass', 0.95, 1.0, 1.0);
   }
 }
 
