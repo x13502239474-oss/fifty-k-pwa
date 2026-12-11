@@ -56,7 +56,11 @@ function isBossNormalCombo(combo: Combo, belief: BeliefState): boolean {
     }
     return true;
   }
-  if (combo.type === 'TRIPLE_PLUS_SINGLE' || combo.type === 'TRIPLE_PLUS_PAIR') {
+  if (
+    combo.type === 'TRIPLE_PLUS_SINGLE' ||
+    combo.type === 'TRIPLE_PLUS_TWO_SINGLES' ||
+    combo.type === 'TRIPLE_PLUS_PAIR'
+  ) {
     const counts = new Map<number, number>();
     for (const c of belief.unseenCards) {
       if (c.rankValue <= 14 && c.rankValue > combo.mainRank) {
@@ -123,7 +127,17 @@ function findGuaranteedWinLead(
     return b.mainRank - a.mainRank;
   });
 
-  for (const move of leads.slice(0, 14)) {
+  const distinctLeads: Combo[] = [];
+  const seenShapes = new Set<string>();
+  for (const m of leads) {
+    const key = `${m.type}:${m.mainRank}:${m.length}`;
+    if (seenShapes.has(key)) continue;
+    seenShapes.add(key);
+    distinctLeads.push(m);
+    if (distinctLeads.length >= 14) break;
+  }
+
+  for (const move of distinctLeads) {
     const rem = removeCards(hand, move.cards);
     if (rem.length === 0) return move;
 
@@ -142,20 +156,20 @@ function findGuaranteedWinLead(
   return null;
 }
 
-function estimateHoldLeadProb(
-  move: Combo,
+type OpponentWorld = Array<{ seat: SeatIndex; hand: Card[] }>;
+
+function sampleOpponentWorlds(
   obs: PlayerObservation,
   belief: BeliefState,
   rng: () => number,
-  samples = 5,
-): number {
+  samples = 7,
+): OpponentWorld[] {
   const otherSeats = ([0, 1, 2, 3] as SeatIndex[]).filter(
     (s) => s !== obs.viewerSeat && obs.players[s].handCount > 0,
   );
-  if (otherSeats.length === 0) return 1;
-  if (isUnbeatableBomb(move, belief)) return 1;
+  if (otherSeats.length === 0) return [];
 
-  let beatenCount = 0;
+  const worlds: OpponentWorld[] = [];
   for (let i = 0; i < samples; i++) {
     const pool = [...belief.unseenCards];
     for (let k = pool.length - 1; k > 0; k--) {
@@ -165,26 +179,55 @@ function estimateHoldLeadProb(
       pool[j] = t;
     }
     let offset = 0;
-    let beaten = false;
+    const world: OpponentWorld = [];
     for (const s of otherSeats) {
       const cnt = obs.players[s].handCount;
       const sampleHand = pool.slice(offset, offset + cnt);
       offset += cnt;
       if (belief.seatBeliefs[s].opponentProb >= 0.35) {
-        const responses = findAllLegalMoves(sampleHand, move, {
-          canPlayFourTwosBomb: obs.declaredSeat === s,
-          config: obs.config,
-        });
-        if (responses.length > 0) {
-          beaten = true;
-          break;
-        }
+        world.push({ seat: s, hand: sampleHand });
+      }
+    }
+    worlds.push(world);
+  }
+  return worlds;
+}
+
+function estimateHoldLeadProb(
+  move: Combo,
+  obs: PlayerObservation,
+  belief: BeliefState,
+  rng: () => number,
+  samples = 7,
+  preSampledWorlds?: OpponentWorld[],
+): number {
+  const otherSeats = ([0, 1, 2, 3] as SeatIndex[]).filter(
+    (s) => s !== obs.viewerSeat && obs.players[s].handCount > 0,
+  );
+  if (otherSeats.length === 0) return 1;
+  if (isUnbeatableBomb(move, belief)) return 1;
+
+  const worlds =
+    preSampledWorlds ?? sampleOpponentWorlds(obs, belief, rng, samples);
+  if (worlds.length === 0) return 1;
+
+  let beatenCount = 0;
+  for (const world of worlds) {
+    let beaten = false;
+    for (const opp of world) {
+      const responses = findAllLegalMoves(opp.hand, move, {
+        canPlayFourTwosBomb: obs.declaredSeat === opp.seat,
+        config: obs.config,
+      });
+      if (responses.length > 0) {
+        beaten = true;
+        break;
       }
     }
     if (beaten) beatenCount++;
   }
 
-  return 1 - beatenCount / samples;
+  return 1 - beatenCount / worlds.length;
 }
 
 function scoreMove(
@@ -195,6 +238,7 @@ function scoreMove(
   level: AILevel,
   rng: () => number,
   hasCleanNormalBeatingMove = false,
+  preSampledWorlds?: OpponentWorld[],
 ): number {
   const hand = obs.viewerHand;
   const rem = removeCards(hand, move.cards);
@@ -340,6 +384,8 @@ function scoreMove(
       score += 20;
     } else if (move.type === 'CONSECUTIVE_PAIRS') {
       score += 15;
+    } else if (move.type === 'TRIPLE_PLUS_TWO_SINGLES') {
+      score += 14;
     } else if (move.type === 'TRIPLE_PLUS_PAIR' || move.type === 'TRIPLE_PLUS_SINGLE') {
       score += 12;
     } else if (move.type === 'PAIR') {
@@ -349,14 +395,17 @@ function scoreMove(
     score -= move.mainRank * 1.2;
     score += tributeUrgency * (move.cards.length >= 2 ? 0.8 : 0.3);
 
-    // L4/L5: Protect 5/10/K from being stolen when leading non-boss combos
-    if (level >= 4 && move.bombTier === 0 && movePoints > 0 && rem.length > 2) {
+    // L4: Protect 5/10/K from being stolen when leading non-boss combos (L5 uses CRN holdProb below without double-counting)
+    if (level === 4 && move.bombTier === 0 && movePoints > 0 && rem.length > 2) {
       const isBoss = isBossNormalCombo(move, belief);
       if (!isBoss) {
-        score -= movePoints * 0.75;
-      } else if (level === 5 && move.type !== 'SINGLE') {
-        // Boss triple/pair cleanly banks our own 5/10/K points!
-        score += movePoints * 0.4;
+        const riskFactor =
+          move.type === 'SINGLE' || move.type === 'PAIR'
+            ? 0.75
+            : move.mainRank >= 11
+              ? 0.2
+              : 0.45;
+        score -= movePoints * riskFactor;
       }
     }
 
@@ -459,7 +508,14 @@ function scoreMove(
 
   // L5 Expected-Value Tactical Rollout + Remaining Control Conservation
   if (level === 5 && move.bombTier === 0) {
-    const holdProb = estimateHoldLeadProb(move, obs, belief, rng, 5);
+    const holdProb = estimateHoldLeadProb(
+      move,
+      obs,
+      belief,
+      rng,
+      7,
+      preSampledWorlds,
+    );
     const remHasBoss =
       after.bombCount > 0 ||
       after.fiftyKCount > 0 ||
@@ -474,7 +530,7 @@ function scoreMove(
         score -= 10; // Keep A/2/Jokers as late control!
       }
       if (movePoints > 0 && rem.length > 2) {
-        score += holdProb * movePoints * 0.45 - (1 - holdProb) * movePoints * 0.8;
+        score += holdProb * movePoints * 0.45 - (1 - holdProb) * movePoints * 0.85;
       }
     } else {
       // Following: capture trickPoints * holdProb, penalize losing risked points or burning last control on small pot
@@ -577,7 +633,18 @@ export function decideAction(
       ),
     }));
     pre.sort((a, b) => b.score - a.score);
-    for (const item of pre.slice(0, 7)) {
+    const topDistinct: typeof pre = [];
+    const seenCandidateShapes = new Set<string>();
+    for (const item of pre) {
+      const shapeKey = `${item.move.type}:${item.move.mainRank}:${item.move.length}`;
+      if (seenCandidateShapes.has(shapeKey)) continue;
+      seenCandidateShapes.add(shapeKey);
+      topDistinct.push(item);
+      if (topDistinct.length >= 8) break;
+    }
+
+    const sharedWorlds = sampleOpponentWorlds(obs, belief, rng, 7);
+    for (const item of topDistinct) {
       const fullScore = scoreMove(
         item.move,
         obs,
@@ -586,6 +653,7 @@ export function decideAction(
         5,
         rng,
         hasCleanNormalBeatingMove,
+        sharedWorlds,
       );
       if (fullScore > bestScore) {
         bestScore = fullScore;

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { canBeat, evaluateCombo, parseCardId } from '../src/index.js';
+import {
+  canBeat,
+  DEFAULT_RULE_CONFIG,
+  evaluateCombo,
+  findAllLegalMoves,
+  parseCardId,
+} from '../src/index.js';
 
 const cards = (...ids: string[]) => ids.map(parseCardId);
 
@@ -16,6 +22,9 @@ describe('HandEvaluator & BombEngine', () => {
     );
     expect(evaluateCombo(cards('S4', 'H4', 'C4', 'D7'))?.type).toBe(
       'TRIPLE_PLUS_SINGLE',
+    );
+    expect(evaluateCombo(cards('S4', 'H4', 'C4', 'D7', 'S8'))?.type).toBe(
+      'TRIPLE_PLUS_TWO_SINGLES',
     );
     expect(evaluateCombo(cards('S5', 'H5', 'C5', 'SQ', 'HQ'))?.type).toBe(
       'TRIPLE_PLUS_PAIR',
@@ -132,5 +141,63 @@ describe('HandEvaluator & BombEngine', () => {
     expect(canBeat(bombA, bomb3)).toBe(true);
     expect(canBeat(bomb2, bombA)).toBe(true);
     expect(canBeat(jokerBomb, bomb2)).toBe(true);
+  });
+
+  it('enforces TRIPLE_PLUS_TWO_SINGLES isolation, validation, and legal move generation', () => {
+    const t2s4 = evaluateCombo(cards('S4', 'H4', 'C4', 'D7', 'S8'))!;
+    expect(t2s4.type).toBe('TRIPLE_PLUS_TWO_SINGLES');
+    expect(t2s4.mainRank).toBe(4);
+    expect(t2s4.length).toBe(1);
+
+    const t2s5 = evaluateCombo(cards('S5', 'H5', 'C5', 'D3', 'S9'))!;
+    const tpp4 = evaluateCombo(cards('S4', 'H4', 'C4', 'S7', 'H7'))!;
+    const tpp5 = evaluateCombo(cards('S5', 'H5', 'C5', 'S3', 'H3'))!;
+    const tps5 = evaluateCombo(cards('S5', 'H5', 'C5', 'D3'))!;
+
+    expect(canBeat(t2s5, t2s4)).toBe(true);
+    expect(canBeat(t2s4, t2s5)).toBe(false);
+    // Strict no cross-beating between TRIPLE_PLUS_TWO_SINGLES, TRIPLE_PLUS_PAIR, TRIPLE_PLUS_SINGLE
+    expect(canBeat(t2s5, tpp4)).toBe(false);
+    expect(canBeat(t2s5, tps5)).toBe(false);
+    expect(canBeat(tpp5, t2s4)).toBe(false);
+    expect(canBeat(tps5, t2s4)).toBe(false);
+
+    // 50K and bombs still beat TRIPLE_PLUS_TWO_SINGLES
+    const fake50K = evaluateCombo(cards('S5', 'H10', 'CK'))!;
+    const bomb3 = evaluateCombo(cards('S3', 'H3', 'C3', 'D3'))!;
+    expect(canBeat(fake50K, t2s4)).toBe(true);
+    expect(canBeat(bomb3, t2s4)).toBe(true);
+
+    // Reject illegal variants
+    expect(evaluateCombo(cards('S2', 'H2', 'C2', 'D3', 'S4'))).toBeNull();
+    expect(evaluateCombo(cards('S4', 'H4', 'C4', 'S2', 'H2'))).toBeNull();
+    expect(evaluateCombo(cards('S4', 'H4', 'C4', 'D3', 'S2'))?.type).toBe(
+      'TRIPLE_PLUS_TWO_SINGLES',
+    );
+    expect(
+      evaluateCombo(cards('S4', 'H4', 'C4', 'D3', 'S2'), {
+        ...DEFAULT_RULE_CONFIG,
+        allowTwoInKicker: false,
+      }),
+    ).toBeNull();
+
+    // findAllLegalMoves against TRIPLE_PLUS_TWO_SINGLES: splits pairs when needed & never returns TRIPLE_PLUS_PAIR
+    const followHand = cards('S5', 'H5', 'C5', 'S3', 'H3', 'S6', 'H6', 'SQ', 'HQ');
+    const legalReplies = findAllLegalMoves(followHand, t2s4, {
+      canPlayFourTwosBomb: false,
+    });
+    expect(legalReplies.some((m) => m.type === 'TRIPLE_PLUS_TWO_SINGLES')).toBe(true);
+    expect(legalReplies.some((m) => m.type === 'TRIPLE_PLUS_PAIR')).toBe(false);
+    expect(legalReplies.some((m) => m.type === 'TRIPLE_PLUS_SINGLE')).toBe(false);
+
+    // Leading with mustIncludeCardId: 'S3' produces valid TRIPLE_PLUS_TWO_SINGLES containing S3
+    const leadHand = cards('S5', 'H5', 'C5', 'S3', 'D8', 'C9');
+    const legalLeads = findAllLegalMoves(leadHand, null, {
+      canPlayFourTwosBomb: false,
+      mustIncludeCardId: 'S3',
+    });
+    const t2sLead = legalLeads.find((m) => m.type === 'TRIPLE_PLUS_TWO_SINGLES');
+    expect(t2sLead).toBeDefined();
+    expect(t2sLead!.cards.some((c) => c.id === 'S3')).toBe(true);
   });
 });

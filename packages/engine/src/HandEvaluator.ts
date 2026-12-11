@@ -197,7 +197,7 @@ export function evaluateCombo(
     return null;
   }
 
-  // n === 5: TRIPLE_PLUS_PAIR
+  // n === 5: TRIPLE_PLUS_PAIR (byRank.size === 2) or TRIPLE_PLUS_TWO_SINGLES (byRank.size === 3)
   if (n === 5 && byRank.size === 2) {
     let tripleRank: number | null = null;
     let pairRank: number | null = null;
@@ -211,6 +211,28 @@ export function evaluateCombo(
     }
     if (tripleRank !== null && pairRank !== null) {
       return makeCombo('TRIPLE_PLUS_PAIR', cards, tripleRank, 1);
+    }
+  }
+
+  if (n === 5 && byRank.size === 3) {
+    let tripleRank: number | null = null;
+    const kickerRanks: number[] = [];
+    let validShape = true;
+    for (const [r, list] of byRank.entries()) {
+      if (list.length === 3 && r <= 14 && tripleRank === null) {
+        tripleRank = r;
+      } else if (list.length === 1) {
+        kickerRanks.push(r);
+      } else {
+        validShape = false;
+        break;
+      }
+    }
+    if (validShape && tripleRank !== null && kickerRanks.length === 2) {
+      if (!config.allowTwoInKicker && kickerRanks.some((kr) => kr === 15)) {
+        return null;
+      }
+      return makeCombo('TRIPLE_PLUS_TWO_SINGLES', cards, tripleRank, 1);
     }
   }
 
@@ -427,6 +449,51 @@ export function findAllLegalMoves(
       for (const kr of kickerRanks) {
         const kicker = pickPreferredCards(byRank.get(kr)!, 1, protectedIds, mustId)[0];
         pushIfBeats(evaluateCombo([...triple, kicker], config));
+      }
+    }
+  }
+
+  // 4b. TRIPLE_PLUS_TWO_SINGLES
+  if (wantType('TRIPLE_PLUS_TWO_SINGLES')) {
+    const ranks = [...byRank.keys()].sort((a, b) => a - b);
+    for (const r of ranks) {
+      if (r >= 15) continue;
+      if (currentCombo && r <= currentCombo.mainRank) continue;
+      const list = byRank.get(r)!;
+      if (list.length < 3) continue;
+      const triple = pickPreferredCards(list, 3, protectedIds, mustId);
+      const kickerRanks = ranks
+        .filter((kr) => kr !== r && (config.allowTwoInKicker || kr !== 15))
+        .sort((a, b) => {
+          const la = byRank.get(a)!.length === 1 ? 0 : 1;
+          const lb = byRank.get(b)!.length === 1 ? 0 : 1;
+          if (la !== lb) return la - lb;
+          return a - b;
+        });
+      if (kickerRanks.length < 2) continue;
+
+      if (mustId && !triple.some((c) => c.id === mustId)) {
+        const mustCard = hand.find((c) => c.id === mustId);
+        if (
+          mustCard &&
+          mustCard.rankValue !== r &&
+          (config.allowTwoInKicker || mustCard.rankValue !== 15)
+        ) {
+          let emitted = 0;
+          for (const otherKr of kickerRanks) {
+            if (otherKr === mustCard.rankValue) continue;
+            const k2 = pickPreferredCards(byRank.get(otherKr)!, 1, protectedIds)[0];
+            pushIfBeats(evaluateCombo([...triple, mustCard, k2], config));
+            if (++emitted >= 16) break;
+          }
+        }
+      } else {
+        const rankPairs = generateCombinations(kickerRanks, 2, 18);
+        for (const [k1r, k2r] of rankPairs) {
+          const k1 = pickPreferredCards(byRank.get(k1r)!, 1, protectedIds, mustId)[0];
+          const k2 = pickPreferredCards(byRank.get(k2r)!, 1, protectedIds, mustId)[0];
+          pushIfBeats(evaluateCombo([...triple, k1, k2], config));
+        }
       }
     }
   }

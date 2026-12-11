@@ -217,7 +217,40 @@ export function decomposeHand(
   }
 
   // Attach kickers to single triples
-  for (const body of tripleBodiesToAttach) {
+  for (let ti = 0; ti < tripleBodiesToAttach.length; ti++) {
+    const body = tripleBodiesToAttach[ti];
+    const remainingTriplesAfter = tripleBodiesToAttach.length - 1 - ti;
+
+    // Prefer shedding two low distinct-rank dead singles via TRIPLE_PLUS_TWO_SINGLES
+    const eligibleSingles = availSingles.filter(
+      (c) => config.allowTwoInKicker || c.rankValue !== 15,
+    );
+    const distinctLow: Card[] = [];
+    for (const c of eligibleSingles) {
+      if (c.rankValue > 13) continue;
+      if (!distinctLow.some((d) => d.rankValue === c.rankValue)) {
+        distinctLow.push(c);
+        if (distinctLow.length === 2) break;
+      }
+    }
+    if (
+      distinctLow.length === 2 &&
+      eligibleSingles.length >= remainingTriplesAfter + 2
+    ) {
+      const [k1, k2] = distinctLow;
+      const combo = evaluateCombo([...body, k1, k2], config);
+      if (combo) {
+        const removeSet = new Set([k1.id, k2.id]);
+        for (let i = availSingles.length - 1; i >= 0; i--) {
+          if (removeSet.has(availSingles[i].id)) {
+            availSingles.splice(i, 1);
+          }
+        }
+        triples.push(combo);
+        continue;
+      }
+    }
+
     const singleIdx = availSingles.findIndex(
       (c) => config.allowTwoInKicker || c.rankValue !== 15,
     );
