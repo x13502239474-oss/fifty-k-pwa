@@ -4,6 +4,7 @@ import {
   canBeat,
   evaluateCombo,
   findAllLegalMoves,
+  type Card,
   type PlayEvent,
   type PlayerObservation,
   type SeatIndex,
@@ -60,6 +61,7 @@ export interface TrickHoldSnapshot {
 interface GameTableProps {
   obs: PlayerObservation;
   seatMetas: [SeatMetaDisplay, SeatMetaDisplay, SeatMetaDisplay, SeatMetaDisplay];
+  isOfflineMode: boolean;
   animationsEnabled: boolean;
   sortPreset: HandSortPreset;
   onChangeSortPreset: (preset: HandSortPreset) => void;
@@ -108,12 +110,12 @@ const SUIT_SYMBOL_BY_ORDER: Record<number, string> = {
   1: '♦',
 };
 
-const SUIT_NAME_MAP: Record<string, string> = {
-  SPADE: '黑桃',
-  HEART: '红桃',
-  CLUB: '梅花',
-  DIAMOND: '方块',
-};
+function getSuitGlyph(suit: Card['suit']): { sym: string; isRed: boolean } {
+  if (suit === 'HEART') return { sym: '♥', isRed: true };
+  if (suit === 'DIAMOND') return { sym: '♦', isRed: true };
+  if (suit === 'CLUB') return { sym: '♣', isRed: false };
+  return { sym: '♠', isRed: false };
+}
 
 function isTrickOvertakeAtSeq(eventLog: readonly PlayEvent[], seq: number): boolean {
   let seenPlayBefore = false;
@@ -128,27 +130,10 @@ function isTrickOvertakeAtSeq(eventLog: readonly PlayEvent[], seq: number): bool
   return seenPlayBefore;
 }
 
-function getBrokenSuitsBeforeSeq(
-  eventLog: readonly PlayEvent[],
-  beforeSeq: number,
-): Set<string> {
-  const broken = new Set<string>();
-  for (const e of eventLog) {
-    if (e.seq >= beforeSeq) break;
-    if (e.type === 'PLAY' && e.combo.type !== 'REAL_50K') {
-      for (const c of e.combo.cards) {
-        if (c.points > 0 && c.suit !== 'JOKER') {
-          broken.add(c.suit);
-        }
-      }
-    }
-  }
-  return broken;
-}
-
 export function GameTable({
   obs,
   seatMetas,
+  isOfflineMode,
   animationsEnabled,
   sortPreset,
   onChangeSortPreset,
@@ -185,14 +170,12 @@ export function GameTable({
   const [fxLabel, setFxLabel] = useState<string | null>(null);
   const [activeVfx, setActiveVfx] = useState<ActiveVfx | null>(null);
   const [shakeClass, setShakeClass] = useState<'shake-heavy' | 'shake-medium' | null>(null);
-  const [splitAlertText, setSplitAlertText] = useState<string | null>(null);
   const [errorTip, setErrorTip] = useState<string | null>(null);
 
   const lastProcessedSeqRef = useRef<number>(0);
   const lastRoundIdRef = useRef<string>(obs.roundId);
   const vfxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const splitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -219,7 +202,6 @@ export function GameTable({
       lastProcessedSeqRef.current = 0;
       setActiveVfx(null);
       setShakeClass(null);
-      setSplitAlertText(null);
       setFxLabel(null);
     }
 
@@ -321,36 +303,6 @@ export function GameTable({
           SoundEngine.playCard(ev.combo.cards.length);
           SoundEngine.playComboVoice(t, isOvertake, ev.combo.mainRank);
         }
-
-        // Public 真五十K break detection
-        if (t !== 'REAL_50K') {
-          const prevBroken = getBrokenSuitsBeforeSeq(obs.eventLog, ev.seq);
-          const newlyBroken: Array<{ suit: string; cards: string[] }> = [];
-          for (const c of ev.combo.cards) {
-            if (c.points > 0 && c.suit !== 'JOKER' && !prevBroken.has(c.suit)) {
-              let item = newlyBroken.find((x) => x.suit === c.suit);
-              if (!item) {
-                item = { suit: c.suit, cards: [] };
-                newlyBroken.push(item);
-              }
-              item.cards.push(`${SUIT_SYMBOL_BY_ORDER[c.suit === 'SPADE' ? 4 : c.suit === 'HEART' ? 3 : c.suit === 'CLUB' ? 2 : 1]}${c.rank}`);
-            }
-          }
-          if (newlyBroken.length > 0) {
-            const detail = newlyBroken
-              .map(
-                (b) =>
-                  `${SUIT_NAME_MAP[b.suit] ?? ''}(${b.cards.join('/')})`,
-              )
-              .join('、');
-            setSplitAlertText(`⚡ ${actorName} 拆开真五十K：${detail}`);
-            if (splitTimerRef.current) clearTimeout(splitTimerRef.current);
-            splitTimerRef.current = setTimeout(() => setSplitAlertText(null), 2600);
-            if (ev.combo.bombTier === 0) {
-              SoundEngine.playSplit50KAlert(isOvertake || ev.combo.cards.length >= 2 ? 520 : 120);
-            }
-          }
-        }
       } else if (ev.type === 'PASS') {
         SoundEngine.playPass();
       } else if (ev.type === 'TRICK_END' && ev.pointsWon > 0) {
@@ -447,32 +399,44 @@ export function GameTable({
     [obs.playedScoreCards],
   );
 
-  const wholeReal50KSuits = useMemo(() => {
-    const whole = new Set<string>();
-    for (const ev of obs.eventLog) {
-      if (ev.type === 'PLAY' && ev.combo.type === 'REAL_50K') {
-        whole.add(ev.combo.cards[0].suit);
+  const capturedScoreCardsBySeat = useMemo(() => {
+    const bySeat: [Card[], Card[], Card[], Card[]] = [[], [], [], []];
+    for (const entry of obs.playedScoreCards) {
+      if (entry.capturedBy !== null) {
+        bySeat[entry.capturedBy].push(entry.card);
       }
     }
-    return whole;
-  }, [obs.eventLog]);
-
-  const brokenReal50KSuits = useMemo(() => {
-    const broken = new Set<string>();
-    for (const ev of obs.eventLog) {
-      if (ev.type === 'PLAY' && ev.combo.type !== 'REAL_50K') {
-        for (const c of ev.combo.cards) {
-          if (c.points > 0 && c.suit !== 'JOKER') broken.add(c.suit);
-        }
-      }
-    }
-    return broken;
-  }, [obs.eventLog]);
+    return bySeat;
+  }, [obs.playedScoreCards]);
 
   const appearedPoints = useMemo(
     () => obs.playedScoreCards.reduce((acc, e) => acc + e.card.points, 0),
     [obs.playedScoreCards],
   );
+
+  const renderMiniScoreChips = (cards: readonly Card[]) => {
+    if (cards.length === 0) return null;
+    return (
+      <div
+        className="seat-score-cards"
+        onClick={() => setShowScoreTracker(true)}
+        title="点击查看全桌得分与花色详情"
+      >
+        {cards.map((c) => {
+          const g = getSuitGlyph(c.suit);
+          return (
+            <span
+              key={c.id}
+              className={`seat-score-chip ${g.isRed ? 'red' : 'black'}`}
+            >
+              {g.sym}
+              {c.rank}
+            </span>
+          );
+        })}
+      </div>
+    );
+  };
 
   // Build identity pill from strict public + viewer-known info
   const identityPill = useMemo(() => {
@@ -607,7 +571,7 @@ export function GameTable({
         </div>
 
         <div className="seat-meta-row">
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
             <span className="card-back-classic">
               <img
                 src="./cards/BACK.webp"
@@ -618,10 +582,17 @@ export function GameTable({
             </span>
             <strong>{p.handCount}张</strong>
           </span>
-          <span style={{ color: 'var(--accent-amber-bright)', fontWeight: 700 }}>
+          <button
+            type="button"
+            className={`seat-score-pill ${p.capturedPoints > 0 ? 'has-points' : ''}`}
+            onClick={() => setShowScoreTracker(true)}
+            title="点击查看全桌得分与得分牌详情"
+          >
             {p.capturedPoints}分
-          </span>
+          </button>
         </div>
+
+        {renderMiniScoreChips(capturedScoreCardsBySeat[seat])}
 
         <div className="seat-tags-row">
           {p.finishPlace && (
@@ -798,33 +769,6 @@ export function GameTable({
               title="点击查看 5/10/K 分牌与各家收分详情"
               role="button"
             >
-              {SCORE_SUIT_MATRIX.map((suit) => {
-                const isWhole = wholeReal50KSuits.has(suit.key);
-                const isBroken = brokenReal50KSuits.has(suit.key);
-                return (
-                  <span key={suit.key} className="score-suit-group">
-                    <span className={suit.isRed ? 'score-suit-card red appeared' : 'score-suit-card black appeared'} style={{ background: 'none', boxShadow: 'none' }}>
-                      {suit.sym}
-                    </span>
-                    {(['5', '10', 'K'] as const).map((rank) => {
-                      const seen = appearedScoreIds.has(`${suit.pfx}${rank}`);
-                      return (
-                        <span
-                          key={rank}
-                          className={`score-suit-card ${suit.isRed ? 'red' : 'black'} ${seen ? 'appeared' : ''}`}
-                        >
-                          {rank}
-                        </span>
-                      );
-                    })}
-                    {isWhole ? (
-                      <span className="score-suit-tag whole">整</span>
-                    ) : isBroken ? (
-                      <span className="score-suit-tag broken">拆</span>
-                    ) : null}
-                  </span>
-                );
-              })}
               <span
                 style={{
                   fontSize: 10,
@@ -833,13 +777,43 @@ export function GameTable({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {appearedPoints}/100分
+                已出分牌 {appearedPoints}/100
+              </span>
+              {SCORE_SUIT_MATRIX.map((suit) => (
+                <span key={suit.key} className="score-suit-group">
+                  <span
+                    className={
+                      suit.isRed
+                        ? 'score-suit-card red appeared'
+                        : 'score-suit-card black appeared'
+                    }
+                    style={{ background: 'none', boxShadow: 'none' }}
+                  >
+                    {suit.sym}
+                  </span>
+                  {(['5', '10', 'K'] as const).map((rank) => {
+                    const seen = appearedScoreIds.has(`${suit.pfx}${rank}`);
+                    return (
+                      <span
+                        key={rank}
+                        className={`score-suit-card ${suit.isRed ? 'red' : 'black'} ${seen ? 'appeared' : ''}`}
+                      >
+                        {rank}
+                      </span>
+                    );
+                  })}
+                </span>
+              ))}
+              <span
+                style={{
+                  fontSize: 10,
+                  color: 'var(--text-secondary)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                明细 ›
               </span>
             </div>
-
-            {splitAlertText && (
-              <div className="split-50k-banner">{splitAlertText}</div>
-            )}
 
             <div
               style={{
@@ -959,9 +933,16 @@ export function GameTable({
               <span className="pill" style={{ padding: '2px 7px', fontSize: 11 }}>
                 {obs.viewerHand.length} 张
               </span>
-              <span className="pill pill-amber" style={{ padding: '2px 7px', fontSize: 11 }}>
+              <button
+                type="button"
+                className="pill pill-amber"
+                style={{ padding: '2px 7px', fontSize: 11, cursor: 'pointer' }}
+                onClick={() => setShowScoreTracker(true)}
+                title="点击查看全桌各家得分明细"
+              >
                 已抓 {obs.players[selfSeat].capturedPoints} 分
-              </span>
+              </button>
+              {renderMiniScoreChips(capturedScoreCardsBySeat[selfSeat])}
               {obs.publicPlayedJokers.bigJokerBy === selfSeat && (
                 <span className="pill pill-crimson" style={{ padding: '2px 6px', fontSize: 10 }}>
                   出过大王
@@ -1057,6 +1038,7 @@ export function GameTable({
             winningCombo={obs.currentTrick.winningCombo}
             canPlayFourTwosBomb={obs.viewerCanPlayFourTwosBomb}
             mustIncludeSpade3={obs.mustIncludeSpade3}
+            enableSplit50KHint={isOfflineMode}
             config={obs.config}
           />
         </section>

@@ -62,7 +62,7 @@
   z-index: 5;
   display: grid;
   grid-template-rows: auto 1fr auto;
-  grid-template-columns: 74px 1fr 74px;
+  grid-template-columns: 84px 1fr 84px;
   grid-template-areas:
     'top top top'
     'left center right'
@@ -76,7 +76,7 @@
     max-width: 1280px;
     width: 100%;
     margin: 0 auto;
-    grid-template-columns: 152px 1fr 152px;
+    grid-template-columns: 158px 1fr 158px;
     padding: 8px 14px 6px;
     gap: 8px;
   }
@@ -149,17 +149,27 @@
 }
 
 .table-score-strip {
-  width: 100%;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin: 0 auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 3px 7px;
+  justify-content: center;
+  gap: 5px;
+  padding: 3px 9px;
   border-radius: 10px;
-  background: rgba(8, 12, 20, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(8, 12, 20, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   cursor: pointer;
   flex-wrap: wrap;
+}
+
+@media (min-width: 900px) {
+  .table-score-strip {
+    max-width: calc(100% - 96px);
+    padding: 4px 12px;
+    gap: 6px;
+  }
 }
 
 .table-score-strip:hover {
@@ -268,11 +278,57 @@
   padding: 4px 6px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  min-width: 70px;
-  max-width: 148px;
+  gap: 3px;
+  min-width: 80px;
+  max-width: 156px;
   backdrop-filter: blur(8px);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.seat-score-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.seat-score-pill.has-points {
+  color: var(--accent-amber-bright);
+  background: rgba(212, 163, 89, 0.18);
+  border-color: rgba(226, 180, 98, 0.55);
+}
+
+.seat-score-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.seat-score-chip {
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.25;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(226, 180, 98, 0.28);
+}
+
+.seat-score-chip.red {
+  color: #f87171;
+}
+
+.seat-score-chip.black {
+  color: #f8fafc;
 }
 
 .seat-badge.active-turn {

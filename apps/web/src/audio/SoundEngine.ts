@@ -505,12 +505,12 @@ class SoundEngineImpl {
   }
 
   playOvertakeVoice(isBigCard: boolean): void {
+    const r = Math.random();
     if (isBigCard) {
-      this.playVoice(Math.random() < 0.65 ? 'yasi' : 'guanshang', 1.0);
+      this.playVoice(r < 0.45 ? 'yasi' : r < 0.75 ? 'guanshang' : 'dani', 1.0);
       return;
     }
-    const opts: VoiceKey[] = ['dani', 'guanshang', 'yasi'];
-    this.playVoice(opts[Math.floor(Math.random() * opts.length)], 1.0);
+    this.playVoice(r < 0.45 ? 'guanshang' : r < 0.85 ? 'dani' : 'yasi', 1.0);
   }
 
   playComboVoice(

@@ -173,10 +173,13 @@ export function ScoreTracker({ obs, seatMetas, onClose }: ScoreTrackerProps) {
                   gap: 8,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                   <PlayerAvatar seat={seat} isAi={seatMetas[seat].isAi} size={22} />
                   <span style={{ fontSize: 12, fontWeight: 600 }}>
                     {seatMetas[seat].nickname}
+                  </span>
+                  <span className="pill pill-amber" style={{ padding: '1px 6px', fontSize: 11 }}>
+                    {obs.players[seat].capturedPoints} 分
                   </span>
                 </div>
                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end', fontSize: 12 }}>

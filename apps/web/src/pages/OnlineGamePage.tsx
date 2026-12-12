@@ -460,6 +460,7 @@ export function OnlineGamePage({
       <GameTable
         obs={obs}
         seatMetas={seatMetas}
+        isOfflineMode={false}
         animationsEnabled={settings.animationsEnabled}
         sortPreset={settings.defaultSort}
         onChangeSortPreset={onChangeSortPreset}

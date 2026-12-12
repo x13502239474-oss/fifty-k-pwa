@@ -30,6 +30,7 @@ interface HandFanProps {
   winningCombo: Combo | null;
   canPlayFourTwosBomb: boolean;
   mustIncludeSpade3: boolean;
+  enableSplit50KHint?: boolean;
   config: RuleConfig;
 }
 
@@ -110,6 +111,7 @@ export function HandFan({
   winningCombo,
   canPlayFourTwosBomb,
   mustIncludeSpade3,
+  enableSplit50KHint = false,
   config,
 }: HandFanProps) {
   const [viewportWidth, setViewportWidth] = useState(
@@ -285,7 +287,7 @@ export function HandFan({
   ]);
 
   const split50KWarning = useMemo(() => {
-    if (selectedCards.length === 0) return null;
+    if (!enableSplit50KHint || selectedCards.length === 0) return null;
     const combo = evaluateCombo(selectedCards, config);
     if (combo && (combo.type === 'REAL_50K' || combo.type === 'FAKE_50K')) {
       return null;
@@ -301,7 +303,7 @@ export function HandFan({
       return '⚠️ 将拆散手中「五十K」';
     }
     return null;
-  }, [hand, selectedCards, selectedIds, config]);
+  }, [enableSplit50KHint, hand, selectedCards, selectedIds, config]);
 
   const moveTargetCards = (
     targets: Set<string>,
