@@ -502,25 +502,36 @@ export function GameTable({
               不要
             </span>
           ) : (
-            latestPlay.combo && (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 2,
-                }}
-              >
-                <div style={{ display: 'flex', gap: 2, flexWrap: 'wrap', justifyContent: 'center' }}>
-                  {latestPlay.combo.cards.map((c) => (
-                    <PlayingCard key={c.id} card={c} size="small" />
-                  ))}
+            latestPlay.combo && (() => {
+              const cardCount = latestPlay.combo.cards.length;
+              const density =
+                cardCount <= 2
+                  ? 'loose'
+                  : cardCount <= 4
+                    ? 'medium'
+                    : cardCount <= 6
+                      ? 'tight'
+                      : 'ultra';
+              return (
+                <div className="trick-slot-content">
+                  <div className="trick-cards-fan" data-density={density}>
+                    {latestPlay.combo.cards.map((c) => (
+                      <PlayingCard key={c.id} card={c} size="table" />
+                    ))}
+                  </div>
+                  <span
+                    className="trick-slot-label"
+                    style={{
+                      color: isWinning
+                        ? 'var(--accent-amber-bright)'
+                        : 'var(--text-secondary)',
+                    }}
+                  >
+                    {seatMetas[seat].nickname} · {formatComboName(latestPlay.combo)}
+                  </span>
                 </div>
-                <span style={{ fontSize: 10, color: isWinning ? 'var(--accent-amber-bright)' : 'var(--text-secondary)' }}>
-                  {seatMetas[seat].nickname} · {formatComboName(latestPlay.combo)}
-                </span>
-              </div>
-            )
+              );
+            })()
           )
         ) : null}
       </div>

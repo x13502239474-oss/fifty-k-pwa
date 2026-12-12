@@ -6,7 +6,7 @@ interface PlayingCardProps {
   selected?: boolean;
   highlightGlow?: boolean;
   reorderingState?: 'idle' | 'active' | null;
-  size?: 'hand' | 'small' | 'mini';
+  size?: 'hand' | 'small' | 'table' | 'mini';
   style?: React.CSSProperties;
   onPointerDown?: (e: React.PointerEvent) => void;
 }

@@ -63,10 +63,23 @@
   border-radius: 5px;
 }
 
+.poker-card.table {
+  width: 34px;
+  height: 48px;
+  border-radius: 4px;
+}
+
 .poker-card.mini {
   width: 30px;
   height: 42px;
   border-radius: 4px;
+}
+
+@media (max-width: 400px) {
+  .poker-card.hand-size {
+    width: 54px;
+    height: 76px;
+  }
 }
 
 @media (min-width: 900px) {
@@ -74,6 +87,12 @@
     width: 74px;
     height: 104px;
     border-radius: 8px;
+  }
+
+  .poker-card.table {
+    width: 46px;
+    height: 64px;
+    border-radius: 5px;
   }
 }
 

@@ -372,23 +372,17 @@ export function HandFan({
   };
 
   const isDesktop = viewportWidth >= 900;
-  const cardWidth = isDesktop ? 74 : 58;
+  const cardWidth = isDesktop ? 74 : viewportWidth < 400 ? 54 : 58;
   const availWidth = Math.min(viewportWidth - 12, isDesktop ? 920 : 440);
 
-  const useTwoRows = !isDesktop && viewportWidth < 380 && orderedHand.length >= 11;
-  const rows = useTwoRows
-    ? [
-        orderedHand.slice(0, Math.ceil(orderedHand.length / 2)),
-        orderedHand.slice(Math.ceil(orderedHand.length / 2)),
-      ]
-    : [orderedHand];
+  const rows = [orderedHand];
 
   const computeMarginLeft = (rowLen: number, idx: number) => {
     if (idx === 0) return 0;
     const maxStep = isDesktop ? 44 : 29;
     const needed =
       rowLen > 1 ? Math.floor((availWidth - cardWidth) / (rowLen - 1)) : maxStep;
-    const step = Math.max(20, Math.min(maxStep, needed));
+    const step = Math.max(16, Math.min(maxStep, needed));
     return -(cardWidth - step);
   };
 
