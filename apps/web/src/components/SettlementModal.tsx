@@ -2,6 +2,7 @@ import type { PlayerObservation, SeatIndex } from '@fifty-k/engine';
 import { Eye, PlayCircle, RotateCw, Home } from 'lucide-react';
 import { getPlaceLabel } from '../services/comboLabel.js';
 import type { SeatMetaDisplay } from './GameTable.js';
+import { PlayingCard } from './PlayingCard.js';
 
 interface SettlementModalProps {
   obs: PlayerObservation;
@@ -147,6 +148,8 @@ export function SettlementModal({
             const isTeamA = s.teamA.includes(seatIdx);
             const isBJ = teams.bigJokerHolder === seatIdx;
             const isSJ = teams.smallJokerHolder === seatIdx;
+            const remCards = obs.finalRemainingHands?.[seatIdx] ?? [];
+            const remPts = remCards.reduce((acc, c) => acc + c.points, 0);
 
             return (
               <div
@@ -154,50 +157,78 @@ export function SettlementModal({
                 className="panel"
                 style={{
                   padding: '10px 12px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
+                  display: 'grid',
+                  gap: 8,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span
-                    className={`pill ${
-                      idx === 0 ? 'pill-amber' : idx === 3 ? 'pill-crimson' : ''
-                    }`}
-                  >
-                    {getPlaceLabel(idx + 1)}
-                  </span>
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 600 }}>
-                      {seatMetas[seatIdx].nickname}
-                      {seatIdx === obs.viewerSeat ? '（你）' : ''}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span
+                      className={`pill ${
+                        idx === 0 ? 'pill-amber' : idx === 3 ? 'pill-crimson' : ''
+                      }`}
+                    >
+                      {getPlaceLabel(idx + 1)}
+                    </span>
+                    <div>
+                      <div style={{ fontSize: 14, fontWeight: 600 }}>
+                        {seatMetas[seatIdx].nickname}
+                        {seatIdx === obs.viewerSeat ? '（你）' : ''}
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                        {isTeamA ? teamALabel : teamBLabel}
+                        {isBJ ? ' · 持大王' : ''}
+                        {isSJ ? ' · 持小王' : ''}
+                        {s.declaredSeat === seatIdx ? ' · 主动宣战' : ''}
+                      </div>
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                      {isTeamA ? teamALabel : teamBLabel}
-                      {isBJ ? ' · 持大王' : ''}
-                      {isSJ ? ' · 持小王' : ''}
-                      {s.declaredSeat === seatIdx ? ' · 主动宣战' : ''}
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div
+                      style={{
+                        fontWeight: 700,
+                        color:
+                          delta > 0
+                            ? 'var(--accent-emerald)'
+                            : delta < 0
+                              ? '#f79797'
+                              : 'var(--text-secondary)',
+                      }}
+                    >
+                      {delta > 0 ? `+${delta}` : delta}
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      抓 {s.capturedBySeat[seatIdx]} 分
                     </div>
                   </div>
                 </div>
-                <div style={{ textAlign: 'right' }}>
+
+                {remCards.length > 0 && (
                   <div
                     style={{
-                      fontWeight: 700,
-                      color:
-                        delta > 0
-                          ? 'var(--accent-emerald)'
-                          : delta < 0
-                            ? '#f79797'
-                            : 'var(--text-secondary)',
+                      borderTop: '1px dashed var(--border-subtle)',
+                      paddingTop: 6,
+                      display: 'grid',
+                      gap: 5,
                     }}
                   >
-                    {delta > 0 ? `+${delta}` : delta}
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                      {idx === 3 ? '末游剩余手牌' : '未出剩余手牌'}（{remCards.length} 张
+                      {remPts > 0 ? ` · 含 ${remPts} 分未出` : ''}）
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
+                      {remCards.map((c) => (
+                        <PlayingCard key={c.id} card={c} size="mini" />
+                      ))}
+                    </div>
                   </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    抓 {s.capturedBySeat[seatIdx]} 分
-                  </div>
-                </div>
+                )}
               </div>
             );
           })}

@@ -60,6 +60,32 @@ function sortHandByPreset(hand: readonly Card[], preset: HandSortPreset): Card[]
   });
 }
 
+function countIntactReal50KSuits(cards: readonly Card[]): Array<Card['suit']> {
+  const suits: Array<Card['suit']> = ['SPADE', 'HEART', 'CLUB', 'DIAMOND'];
+  const intact: Array<Card['suit']> = [];
+  for (const suit of suits) {
+    const has5 = cards.some((c) => c.suit === suit && c.rank === '5');
+    const has10 = cards.some((c) => c.suit === suit && c.rank === '10');
+    const hasK = cards.some((c) => c.suit === suit && c.rank === 'K');
+    if (has5 && has10 && hasK) intact.push(suit);
+  }
+  return intact;
+}
+
+function countPossible50K(cards: readonly Card[]): number {
+  const c5 = cards.filter((c) => c.rank === '5').length;
+  const c10 = cards.filter((c) => c.rank === '10').length;
+  const cK = cards.filter((c) => c.rank === 'K').length;
+  return Math.min(c5, c10, cK);
+}
+
+const SUIT_CN: Record<string, string> = {
+  SPADE: '黑桃',
+  HEART: '红桃',
+  CLUB: '梅花',
+  DIAMOND: '方块',
+};
+
 const SORT_LABELS: Record<HandSortPreset, string> = {
   RANK_DESC: '大→小',
   RANK_ASC: '小→大',
@@ -258,6 +284,25 @@ export function HandFan({
     mustIncludeSpade3,
   ]);
 
+  const split50KWarning = useMemo(() => {
+    if (selectedCards.length === 0) return null;
+    const combo = evaluateCombo(selectedCards, config);
+    if (combo && (combo.type === 'REAL_50K' || combo.type === 'FAKE_50K')) {
+      return null;
+    }
+    const remHand = hand.filter((c) => !selectedIds.has(c.id));
+    const beforeReal = countIntactReal50KSuits(hand);
+    const afterReal = new Set(countIntactReal50KSuits(remHand));
+    const brokenSuit = beforeReal.find((s) => !afterReal.has(s));
+    if (brokenSuit) {
+      return `⚠️ 将拆散手中「${SUIT_CN[brokenSuit] ?? ''}真五十K」`;
+    }
+    if (countPossible50K(remHand) < countPossible50K(hand)) {
+      return '⚠️ 将拆散手中「五十K」';
+    }
+    return null;
+  }, [hand, selectedCards, selectedIds, config]);
+
   const moveTargetCards = (
     targets: Set<string>,
     direction: 'LEFT_STEP' | 'RIGHT_STEP' | 'FAR_LEFT' | 'FAR_RIGHT',
@@ -325,8 +370,8 @@ export function HandFan({
   };
 
   const isDesktop = viewportWidth >= 900;
-  const cardWidth = isDesktop ? 80 : 62;
-  const availWidth = Math.min(viewportWidth - 20, isDesktop ? 880 : 460);
+  const cardWidth = isDesktop ? 74 : 58;
+  const availWidth = Math.min(viewportWidth - 12, isDesktop ? 920 : 440);
 
   const useTwoRows = !isDesktop && viewportWidth < 380 && orderedHand.length >= 11;
   const rows = useTwoRows
@@ -338,10 +383,10 @@ export function HandFan({
 
   const computeMarginLeft = (rowLen: number, idx: number) => {
     if (idx === 0) return 0;
-    const maxStep = isDesktop ? 46 : 31;
+    const maxStep = isDesktop ? 44 : 29;
     const needed =
       rowLen > 1 ? Math.floor((availWidth - cardWidth) / (rowLen - 1)) : maxStep;
-    const step = Math.max(22, Math.min(maxStep, needed));
+    const step = Math.max(20, Math.min(maxStep, needed));
     return -(cardWidth - step);
   };
 
@@ -394,7 +439,15 @@ export function HandFan({
     >
       {/* Combo Recognition + Manual Drag/Insert & Sort Strip */}
       <div className="hand-tools-row" style={{ flexWrap: 'wrap' }}>
-        <div style={{ minHeight: 24, display: 'flex', alignItems: 'center' }}>
+        <div
+          style={{
+            minHeight: 24,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
+            flexWrap: 'wrap',
+          }}
+        >
           {reorderMode ? (
             <div className="pill pill-amber" style={{ fontSize: 11 }}>
               {pickedCard
@@ -402,15 +455,22 @@ export function HandFan({
                 : '调序中：按住任意牌左右拖动，或点两张牌换位'}
             </div>
           ) : (
-            selectionStatus && (
-              <div
-                className={`pill ${
-                  selectionStatus.valid ? 'pill-emerald' : 'pill-crimson'
-                }`}
-              >
-                {selectionStatus.label}
-              </div>
-            )
+            <>
+              {selectionStatus && (
+                <div
+                  className={`pill ${
+                    selectionStatus.valid ? 'pill-emerald' : 'pill-crimson'
+                  }`}
+                >
+                  {selectionStatus.label}
+                </div>
+              )}
+              {split50KWarning && (
+                <div className="pill pill-amber" style={{ fontSize: 11 }}>
+                  {split50KWarning}
+                </div>
+              )}
+            </>
           )}
         </div>
 

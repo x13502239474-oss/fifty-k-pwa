@@ -1,8 +1,8 @@
 /* Real Print-Grade Playing Card Shell (5:7 physical poker proportion) */
 
 .poker-card {
-  width: 62px;
-  height: 87px;
+  width: 58px;
+  height: 81px;
   border-radius: 7px;
   background: #ffffff;
   border: 1px solid rgba(15, 23, 42, 0.22);
@@ -29,7 +29,7 @@
 }
 
 .poker-card.selected {
-  transform: translateY(-18px);
+  transform: translateY(-14px);
   border: 2px solid var(--accent-amber-bright);
   box-shadow:
     0 0 0 2px rgba(226, 180, 98, 0.35),
@@ -49,7 +49,7 @@
 }
 
 .poker-card.reordering-active {
-  transform: translateY(-22px) scale(1.06);
+  transform: translateY(-16px) scale(1.04);
   cursor: grabbing;
   border: 2px solid var(--accent-amber-bright);
   box-shadow:
@@ -71,31 +71,10 @@
 
 @media (min-width: 900px) {
   .poker-card.hand-size {
-    width: 80px;
-    height: 112px;
+    width: 74px;
+    height: 104px;
     border-radius: 8px;
   }
-}
-
-.card-point-badge {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  font-size: 9px;
-  font-weight: 800;
-  line-height: 1;
-  padding: 2px 4px;
-  border-radius: 4px;
-  background: rgba(252, 245, 224, 0.92);
-  border: 1px solid rgba(180, 128, 42, 0.55);
-  color: #7c4d0f;
-  pointer-events: none;
-  z-index: 3;
-}
-
-.poker-card.small .card-point-badge,
-.poker-card.mini .card-point-badge {
-  display: none;
 }
 
 .card-back-classic {

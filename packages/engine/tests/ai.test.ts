@@ -112,4 +112,44 @@ describe('5-Tier AI Engine (Spec 17.4)', () => {
     // Performance check: L5 avg decision time well under 120ms
     expect(r53.highAvgMs).toBeLessThan(120);
   });
+
+  it('never bombs a teammate in declared 1v3 even on a 25-point trick', () => {
+    const deck = createDeck();
+    let st = createRound({ dealStarter: 0, customDeck: deck });
+    // Seat 0 declares 1v3 so seats 1, 2, 3 are confirmed teammates
+    st = submitDeclaration(st, 0, true);
+    // Seat 0 leads S3; seat 1 (teammate of seat 2) overtakes with K + 10 or high card (here SA)
+    const obs0 = getObservation(st, 0);
+    const smallCard = obs0.viewerHand.find((c) => c.rankValue <= 8) ?? obs0.viewerHand[0];
+    st = submitPlay(st, 0, [smallCard.id]);
+
+    // Synthesize an observation for seat 2 where teammate seat 1 is winning a 25-pt trick with SA,
+    // and seat 2 holds only low cards + REAL_50K + BOMB_4 (cannot win normally without bombing)
+    const baseObs2 = getObservation(st, 2);
+    const antiFireObs: typeof baseObs2 = {
+      ...baseObs2,
+      viewerSeat: 2,
+      viewerHand: ['S5', 'S10', 'SK', 'H4', 'C4', 'D4', 'S4', 'D3'].map(
+        (id) => deck.find((c) => c.id === id)!,
+      ),
+      currentTrick: {
+        ...baseObs2.currentTrick,
+        currentTurn: 2,
+        winningSeat: 1, // Teammate in declared 1v3!
+        tablePoints: 25,
+        winningCombo: {
+          type: 'SINGLE',
+          cards: [deck.find((c) => c.id === 'SA')!],
+          mainRank: 14,
+          length: 1,
+          bombTier: 0,
+        },
+      },
+    };
+
+    for (const lvl of [2, 3, 4, 5] as const) {
+      const act = decideAction(antiFireObs, lvl, () => 0.5);
+      expect(act.type).toBe('PASS');
+    }
+  });
 });

@@ -25,6 +25,7 @@ export type HandSortPreset =
 
 export interface UserSettings {
   soundEnabled: boolean;
+  voiceEnabled: boolean;
   bgmEnabled: boolean;
   bgmTrack: BgmTrack;
   bgmVolume: number;
@@ -104,6 +105,7 @@ export function loadSettings(): UserSettings {
         : 'playlist';
       return {
         soundEnabled: parsed.soundEnabled ?? true,
+        voiceEnabled: parsed.voiceEnabled ?? true,
         bgmEnabled: parsed.bgmEnabled ?? true,
         bgmTrack,
         bgmVolume: parsed.bgmVolume ?? 0.3,
@@ -124,6 +126,7 @@ export function loadSettings(): UserSettings {
   }
   return {
     soundEnabled: true,
+    voiceEnabled: true,
     bgmEnabled: true,
     bgmTrack: 'playlist',
     bgmVolume: 0.3,

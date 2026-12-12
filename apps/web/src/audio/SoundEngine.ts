@@ -1,3 +1,5 @@
+import type { ComboType } from '@fifty-k/engine';
+
 type SfxKey =
   | 'tap'
   | 'play1'
@@ -6,9 +8,31 @@ type SfxKey =
   | 'combo'
   | 'fiftyk'
   | 'bomb'
+  | 'bombBlast'
+  | 'jokerBomb'
+  | 'declareFanfare'
   | 'deal'
   | 'pass'
   | 'score';
+
+type VoiceKey =
+  | 'dani'
+  | 'guanshang'
+  | 'yasi'
+  | 'buyao'
+  | 'guo'
+  | 'duizi'
+  | 'liandui'
+  | 'sandaiyi'
+  | 'sandaier'
+  | 'feiji'
+  | 'wushik'
+  | 'zhenwushik'
+  | 'zhadan'
+  | 'si2zhadan'
+  | 'wangzha'
+  | 'xuanzhan'
+  | 'chai50k';
 
 export type BgmTrackId =
   | 'city-sunshine'
@@ -74,9 +98,32 @@ const SFX_PATHS: Record<SfxKey, string> = {
   combo: './audio/sfx/combo.mp3',
   fiftyk: './audio/sfx/fiftyk.mp3',
   bomb: './audio/sfx/bomb.mp3',
+  bombBlast: './audio/sfx/bomb-blast.mp3',
+  jokerBomb: './audio/sfx/joker-bomb.mp3',
+  declareFanfare: './audio/sfx/declare-fanfare.mp3',
   deal: './audio/sfx/deal.mp3',
   pass: './audio/sfx/pass.mp3',
   score: './audio/sfx/score.mp3',
+};
+
+const VOICE_PATHS: Record<VoiceKey, string> = {
+  dani: './audio/voice/dani.mp3',
+  guanshang: './audio/voice/guanshang.mp3',
+  yasi: './audio/voice/yasi.mp3',
+  buyao: './audio/voice/buyao.mp3',
+  guo: './audio/voice/guo.mp3',
+  duizi: './audio/voice/duizi.mp3',
+  liandui: './audio/voice/liandui.mp3',
+  sandaiyi: './audio/voice/sandaiyi.mp3',
+  sandaier: './audio/voice/sandaier.mp3',
+  feiji: './audio/voice/feiji.mp3',
+  wushik: './audio/voice/wushik.mp3',
+  zhenwushik: './audio/voice/zhenwushik.mp3',
+  zhadan: './audio/voice/zhadan.mp3',
+  si2zhadan: './audio/voice/si2zhadan.mp3',
+  wangzha: './audio/voice/wangzha.mp3',
+  xuanzhan: './audio/voice/xuanzhan.mp3',
+  chai50k: './audio/voice/chai50k.mp3',
 };
 
 export function isValidBgmTrack(value: unknown): value is BgmTrack {
@@ -87,17 +134,23 @@ export function isValidBgmTrack(value: unknown): value is BgmTrack {
 class SoundEngineImpl {
   private ctx: AudioContext | null = null;
   private sfxBuffers = new Map<SfxKey, AudioBuffer>();
-  private loadingBuffers = new Map<SfxKey, Promise<AudioBuffer | null>>();
+  private voiceBuffers = new Map<VoiceKey, AudioBuffer>();
+  private loadingBuffers = new Map<string, Promise<AudioBuffer | null>>();
   private sfxEnabled = true;
-  private sfxVolume = 0.85;
+  private voiceEnabled = true;
+  private sfxVolume = 0.88;
+  private voiceVolume = 0.96;
 
   private bgmAudio: HTMLAudioElement | null = null;
   private bgmEnabled = true;
   private bgmTrack: BgmTrack = 'playlist';
   private bgmVolume = 0.3;
+  private duckTimer: ReturnType<typeof setTimeout> | null = null;
   private currentPlaylistIndex = 0;
   private bgmListeners = new Set<() => void>();
   private unlocked = false;
+  private lastSplitAlertAt = 0;
+  private passVoiceToggle = 0;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -143,43 +196,75 @@ class SoundEngineImpl {
       'combo',
       'fiftyk',
       'bomb',
+      'bombBlast',
+      'jokerBomb',
+      'declareFanfare',
       'deal',
       'pass',
       'score',
     ];
     for (const k of keys) {
-      void this.loadSfxBuffer(k);
+      void this.loadAudioBuffer(`sfx:${k}`, SFX_PATHS[k], (buf) =>
+        this.sfxBuffers.set(k, buf),
+      );
+    }
+    const vKeys = Object.keys(VOICE_PATHS) as VoiceKey[];
+    for (const vk of vKeys) {
+      void this.loadAudioBuffer(`voice:${vk}`, VOICE_PATHS[vk], (buf) =>
+        this.voiceBuffers.set(vk, buf),
+      );
     }
   }
 
-  private async loadSfxBuffer(key: SfxKey): Promise<AudioBuffer | null> {
-    const cached = this.sfxBuffers.get(key);
-    if (cached) return cached;
-    const inflight = this.loadingBuffers.get(key);
+  private async loadAudioBuffer(
+    cacheId: string,
+    url: string,
+    onDecoded: (buf: AudioBuffer) => void,
+  ): Promise<AudioBuffer | null> {
+    const inflight = this.loadingBuffers.get(cacheId);
     if (inflight) return inflight;
 
     const p = (async () => {
       try {
         const ctx = this.getContext();
         if (!ctx) return null;
-        const res = await fetch(SFX_PATHS[key]);
+        const res = await fetch(url);
         if (!res.ok) return null;
         const arr = await res.arrayBuffer();
         const decoded = await ctx.decodeAudioData(arr);
-        this.sfxBuffers.set(key, decoded);
+        onDecoded(decoded);
         return decoded;
       } catch {
         return null;
       } finally {
-        this.loadingBuffers.delete(key);
+        this.loadingBuffers.delete(cacheId);
       }
     })();
-    this.loadingBuffers.set(key, p);
+    this.loadingBuffers.set(cacheId, p);
     return p;
   }
 
   setEnabled(enabled: boolean): void {
     this.sfxEnabled = enabled;
+  }
+
+  setVoiceEnabled(enabled: boolean): void {
+    this.voiceEnabled = enabled;
+  }
+
+  private duckBgm(durationMs = 1350, factor = 0.35): void {
+    if (!this.bgmAudio || !this.bgmEnabled) return;
+    if (this.duckTimer) {
+      clearTimeout(this.duckTimer);
+      this.duckTimer = null;
+    }
+    this.bgmAudio.volume = Math.max(0, Math.min(1, this.bgmVolume * factor));
+    this.duckTimer = setTimeout(() => {
+      this.duckTimer = null;
+      if (this.bgmAudio && this.bgmEnabled) {
+        this.bgmAudio.volume = this.bgmVolume;
+      }
+    }, durationMs);
   }
 
   setBgmConfig(
@@ -300,6 +385,16 @@ class SoundEngineImpl {
     }
   }
 
+  private playFallbackElement(path: string, volume: number): void {
+    try {
+      const el = new Audio(path);
+      el.volume = Math.max(0, Math.min(1, volume));
+      void el.play().catch(() => {});
+    } catch {
+      // ignore fallback errors
+    }
+  }
+
   private playSfx(
     key: SfxKey,
     volumeMult = 1.0,
@@ -307,39 +402,88 @@ class SoundEngineImpl {
     rateMax = 1.04,
   ): void {
     if (!this.sfxEnabled || typeof window === 'undefined') return;
+    const path = SFX_PATHS[key];
+    const targetVol = Math.min(1, this.sfxVolume * volumeMult);
     const ctx = this.getContext();
-    if (!ctx) return;
+    if (!ctx) {
+      this.playFallbackElement(path, targetVol);
+      return;
+    }
 
     const buffer = this.sfxBuffers.get(key);
     if (!buffer) {
-      void this.loadSfxBuffer(key).then((loaded) => {
-        if (loaded) this.playBuffer(ctx, loaded, volumeMult, rateMin, rateMax);
+      void this.loadAudioBuffer(`sfx:${key}`, path, (buf) =>
+        this.sfxBuffers.set(key, buf),
+      ).then((loaded) => {
+        if (loaded) {
+          this.playBuffer(ctx, loaded, targetVol, rateMin, rateMax, path);
+        } else {
+          this.playFallbackElement(path, targetVol);
+        }
       });
       return;
     }
-    this.playBuffer(ctx, buffer, volumeMult, rateMin, rateMax);
+    this.playBuffer(ctx, buffer, targetVol, rateMin, rateMax, path);
+  }
+
+  private playVoice(key: VoiceKey, volumeMult = 1.0): void {
+    if (!this.voiceEnabled || typeof window === 'undefined') return;
+    const path = VOICE_PATHS[key];
+    const targetVol = Math.min(1, this.voiceVolume * volumeMult);
+    const ctx = this.getContext();
+    if (!ctx) {
+      this.playFallbackElement(path, targetVol);
+      return;
+    }
+
+    const buffer = this.voiceBuffers.get(key);
+    if (!buffer) {
+      void this.loadAudioBuffer(`voice:${key}`, path, (buf) =>
+        this.voiceBuffers.set(key, buf),
+      ).then((loaded) => {
+        if (loaded) {
+          this.playBuffer(ctx, loaded, targetVol, 0.98, 1.02, path);
+        } else {
+          this.playFallbackElement(path, targetVol);
+        }
+      });
+      return;
+    }
+    this.playBuffer(ctx, buffer, targetVol, 0.98, 1.02, path);
   }
 
   private playBuffer(
     ctx: AudioContext,
     buffer: AudioBuffer,
-    volumeMult: number,
+    volume: number,
     rateMin: number,
     rateMax: number,
+    fallbackPath: string,
   ): void {
-    try {
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.playbackRate.value =
-        rateMin + Math.random() * (rateMax - rateMin);
-      const gain = ctx.createGain();
-      gain.gain.value = Math.min(1, this.sfxVolume * volumeMult);
-      source.connect(gain);
-      gain.connect(ctx.destination);
-      source.start();
-    } catch {
-      // ignore playback issues
+    const startSource = () => {
+      try {
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.playbackRate.value =
+          rateMin + Math.random() * (rateMax - rateMin);
+        const gain = ctx.createGain();
+        gain.gain.value = Math.min(1, volume);
+        source.connect(gain);
+        gain.connect(ctx.destination);
+        source.start();
+      } catch {
+        this.playFallbackElement(fallbackPath, volume);
+      }
+    };
+
+    if (ctx.state === 'suspended') {
+      void ctx
+        .resume()
+        .then(startSource)
+        .catch(() => this.playFallbackElement(fallbackPath, volume));
+      return;
     }
+    startSource();
   }
 
   playTap(): void {
@@ -352,33 +496,123 @@ class SoundEngineImpl {
 
   playCard(cardCount = 1): void {
     if (cardCount >= 2) {
-      this.playSfx('combo', 0.9, 0.95, 1.04);
+      this.playSfx('combo', 0.92, 0.96, 1.04);
     } else {
       const variants: SfxKey[] = ['play1', 'play2', 'play3'];
       const pick = variants[Math.floor(Math.random() * variants.length)];
-      this.playSfx(pick, 0.9, 0.94, 1.06);
+      this.playSfx(pick, 0.92, 0.95, 1.05);
+    }
+  }
+
+  playOvertakeVoice(isBigCard: boolean): void {
+    if (isBigCard) {
+      this.playVoice(Math.random() < 0.65 ? 'yasi' : 'guanshang', 1.0);
+      return;
+    }
+    const opts: VoiceKey[] = ['dani', 'guanshang', 'yasi'];
+    this.playVoice(opts[Math.floor(Math.random() * opts.length)], 1.0);
+  }
+
+  playComboVoice(
+    comboType: ComboType,
+    isOvertake: boolean,
+    mainRank: number,
+  ): void {
+    switch (comboType) {
+      case 'JOKER_BOMB':
+        this.playVoice('wangzha', 1.05);
+        return;
+      case 'BOMB_2222':
+        this.playVoice('si2zhadan', 1.0);
+        return;
+      case 'BOMB_4':
+        this.playVoice('zhadan', 1.0);
+        return;
+      case 'REAL_50K':
+        this.playVoice('zhenwushik', 1.0);
+        return;
+      case 'FAKE_50K':
+        this.playVoice('wushik', 1.0);
+        return;
+      case 'AIRPLANE_SINGLES':
+      case 'AIRPLANE_PAIRS':
+        this.playVoice('feiji', 0.95);
+        return;
+      case 'CONSECUTIVE_PAIRS':
+        this.playVoice('liandui', 0.95);
+        return;
+      case 'TRIPLE_PLUS_TWO_SINGLES':
+      case 'TRIPLE_PLUS_PAIR':
+        this.playVoice(
+          isOvertake && Math.random() < 0.45 ? 'guanshang' : 'sandaier',
+          0.92,
+        );
+        return;
+      case 'TRIPLE_PLUS_SINGLE':
+        this.playVoice(
+          isOvertake && Math.random() < 0.45 ? 'dani' : 'sandaiyi',
+          0.92,
+        );
+        return;
+      case 'PAIR':
+        if (isOvertake) {
+          this.playOvertakeVoice(mainRank >= 13);
+        } else {
+          this.playVoice('duizi', 0.88);
+        }
+        return;
+      case 'SINGLE':
+        if (isOvertake) {
+          this.playOvertakeVoice(mainRank >= 15);
+        }
+        return;
     }
   }
 
   playPass(): void {
     this.playSfx('pass', 0.65, 0.95, 1.05);
+    this.passVoiceToggle = (this.passVoiceToggle + 1) % 2;
+    this.playVoice(this.passVoiceToggle === 0 ? 'buyao' : 'guo', 0.88);
   }
 
-  play50K(): void {
+  play50K(isReal = false): void {
+    this.duckBgm(1100, 0.4);
     this.playSfx('fiftyk', 1.0, 0.98, 1.03);
+    this.playVoice(isReal ? 'zhenwushik' : 'wushik', 1.0);
   }
 
-  playBomb(): void {
-    this.playSfx('bomb', 1.0, 0.95, 1.03);
+  playBomb(isFourTwos = false): void {
+    this.duckBgm(1400, 0.32);
+    this.playSfx('bombBlast', 1.0, 0.96, 1.02);
+    setTimeout(() => {
+      this.playVoice(isFourTwos ? 'si2zhadan' : 'zhadan', 1.02);
+    }, 90);
   }
 
   playJokerBomb(): void {
-    this.playSfx('bomb', 1.0, 0.92, 0.98);
-    setTimeout(() => this.playSfx('fiftyk', 0.85, 1.02, 1.06), 110);
+    this.duckBgm(2100, 0.22);
+    this.playSfx('jokerBomb', 1.0, 0.98, 1.0);
+    setTimeout(() => {
+      this.playVoice('wangzha', 1.05);
+    }, 120);
   }
 
   playDeclare(): void {
-    this.playSfx('score', 0.95, 0.98, 1.02);
+    this.duckBgm(1500, 0.35);
+    this.playSfx('declareFanfare', 1.0, 0.98, 1.02);
+    setTimeout(() => {
+      this.playVoice('xuanzhan', 1.02);
+    }, 110);
+  }
+
+  playSplit50KAlert(delayMs = 0): void {
+    const now = Date.now();
+    if (now - this.lastSplitAlertAt < 1800) return;
+    this.lastSplitAlertAt = now;
+    setTimeout(() => {
+      this.playSfx('tap', 0.55, 1.05, 1.1);
+      this.playVoice('chai50k', 0.92);
+    }, delayMs);
   }
 
   playScore(): void {

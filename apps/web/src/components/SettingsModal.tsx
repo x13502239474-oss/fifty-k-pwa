@@ -177,6 +177,26 @@ export function SettingsModal({
                 alignItems: 'center',
               }}
             >
+              <span>中文出牌语音播报（大你 / 管上 / 王炸）</span>
+              <input
+                type="checkbox"
+                checked={settings.voiceEnabled}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    ...settings,
+                    voiceEnabled: e.target.checked,
+                  })
+                }
+              />
+            </label>
+
+            <label
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
               <span>牌桌背景音乐（BGM）</span>
               <input
                 type="checkbox"

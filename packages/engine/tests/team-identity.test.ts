@@ -7,6 +7,7 @@ import {
   submitDeclaration,
   submitPass,
   submitPlay,
+  submitSurrender,
 } from '../src/index.js';
 
 function makeRiggedDeck(seat0Cards: string[], seat1Cards: string[], seat2Cards: string[], seat3Cards: string[]) {
@@ -162,5 +163,15 @@ describe('TeamEngine & Hidden Identity Security', () => {
     st2 = submitPass(st2, 3);
     st2 = submitPass(st2, 0);
     expect(st2.currentTrick.leader).toBe(1);
+
+    // Before finish, finalRemainingHands must remain strictly null!
+    expect(getObservation(st2, 0).finalRemainingHands).toBeNull();
+
+    // When finished, finalRemainingHands exposes remaining cards sorted for all seats (incl. 末游)
+    const fin = submitSurrender(st2, 3);
+    const finObs = getObservation(fin, 0);
+    expect(finObs.finalRemainingHands).not.toBeNull();
+    expect(finObs.finalRemainingHands![3].length).toBeGreaterThan(0);
+    expect(finObs.finalRemainingHands![1].length).toBe(13);
   });
 });

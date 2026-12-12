@@ -275,6 +275,8 @@ export interface PlayerObservation {
   /** ONLY populated when phase === 'FINISHED' */
   revealedHands: [Card[], Card[], Card[], Card[]] | null;
   /** ONLY populated when phase === 'FINISHED' */
+  finalRemainingHands: [Card[], Card[], Card[], Card[]] | null;
+  /** ONLY populated when phase === 'FINISHED' */
   settlement: SettlementResult | null;
 }
 

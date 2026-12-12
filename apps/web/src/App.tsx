@@ -63,6 +63,7 @@ export function App() {
   const [settings, setSettings] = useState<UserSettings>(() => {
     const s = loadSettings();
     SoundEngine.setEnabled(s.soundEnabled);
+    SoundEngine.setVoiceEnabled(s.voiceEnabled);
     SoundEngine.setBgmConfig({
       enabled: s.bgmEnabled,
       track: s.bgmTrack,
@@ -115,6 +116,7 @@ export function App() {
     setSettings(next);
     saveSettings(next);
     SoundEngine.setEnabled(next.soundEnabled);
+    SoundEngine.setVoiceEnabled(next.voiceEnabled);
     SoundEngine.setBgmConfig({
       enabled: next.bgmEnabled,
       track: next.bgmTrack,

@@ -6,6 +6,7 @@ import './styles/themes.css';
 import './styles/global.css';
 import './styles/cards.css';
 import './styles/table.css';
+import './styles/vfx.css';
 import { App } from './App.js';
 
 registerSW({ immediate: true });

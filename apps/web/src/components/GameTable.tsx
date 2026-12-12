@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AIEngine,
   canBeat,
   evaluateCombo,
   findAllLegalMoves,
+  type PlayEvent,
   type PlayerObservation,
   type SeatIndex,
   type TrickState,
 } from '@fifty-k/engine';
 import {
   BookOpen,
-  Coins,
   Eye,
   EyeOff,
   Flag,
@@ -41,6 +41,7 @@ import { PlayerAvatar } from './PlayerAvatar.js';
 import { PlayingCard } from './PlayingCard.js';
 import { RoundHistoryDrawer } from './RoundHistoryDrawer.js';
 import { ScoreTracker } from './ScoreTracker.js';
+import { TableVfxOverlay, type ActiveVfx } from './TableVfxOverlay.js';
 
 export interface SeatMetaDisplay {
   nickname: string;
@@ -93,6 +94,58 @@ const THEME_NAMES: Record<TabletopTheme, string> = {
   walnut: '胡桃',
 };
 
+const SCORE_SUIT_MATRIX = [
+  { key: 'SPADE', pfx: 'S', sym: '♠', label: '黑桃', isRed: false },
+  { key: 'HEART', pfx: 'H', sym: '♥', label: '红桃', isRed: true },
+  { key: 'CLUB', pfx: 'C', sym: '♣', label: '梅花', isRed: false },
+  { key: 'DIAMOND', pfx: 'D', sym: '♦', label: '方块', isRed: true },
+] as const;
+
+const SUIT_SYMBOL_BY_ORDER: Record<number, string> = {
+  4: '♠',
+  3: '♥',
+  2: '♣',
+  1: '♦',
+};
+
+const SUIT_NAME_MAP: Record<string, string> = {
+  SPADE: '黑桃',
+  HEART: '红桃',
+  CLUB: '梅花',
+  DIAMOND: '方块',
+};
+
+function isTrickOvertakeAtSeq(eventLog: readonly PlayEvent[], seq: number): boolean {
+  let seenPlayBefore = false;
+  for (const e of eventLog) {
+    if (e.seq >= seq) break;
+    if (e.type === 'TRICK_END' || e.type === 'ROUND_START') {
+      seenPlayBefore = false;
+    } else if (e.type === 'PLAY') {
+      seenPlayBefore = true;
+    }
+  }
+  return seenPlayBefore;
+}
+
+function getBrokenSuitsBeforeSeq(
+  eventLog: readonly PlayEvent[],
+  beforeSeq: number,
+): Set<string> {
+  const broken = new Set<string>();
+  for (const e of eventLog) {
+    if (e.seq >= beforeSeq) break;
+    if (e.type === 'PLAY' && e.combo.type !== 'REAL_50K') {
+      for (const c of e.combo.cards) {
+        if (c.points > 0 && c.suit !== 'JOKER') {
+          broken.add(c.suit);
+        }
+      }
+    }
+  }
+  return broken;
+}
+
 export function GameTable({
   obs,
   seatMetas,
@@ -130,7 +183,17 @@ export function GameTable({
     SoundEngine.getActiveTrackMeta(),
   );
   const [fxLabel, setFxLabel] = useState<string | null>(null);
+  const [activeVfx, setActiveVfx] = useState<ActiveVfx | null>(null);
+  const [shakeClass, setShakeClass] = useState<'shake-heavy' | 'shake-medium' | null>(null);
+  const [splitAlertText, setSplitAlertText] = useState<string | null>(null);
   const [errorTip, setErrorTip] = useState<string | null>(null);
+
+  const lastProcessedSeqRef = useRef<number>(0);
+  const lastRoundIdRef = useRef<string>(obs.roundId);
+  const vfxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const splitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setActiveBgmMeta(SoundEngine.getActiveTrackMeta());
@@ -150,47 +213,158 @@ export function GameTable({
     setErrorTip(null);
   }, [obs.viewerHand.length, obs.currentTrick.trickNumber, obs.phase, obs.roundId]);
 
-  const lastEvent = obs.eventLog[obs.eventLog.length - 1];
   useEffect(() => {
-    if (!lastEvent) return;
-    let label: string | null = null;
-    if (lastEvent.type === 'DECLARE' && lastEvent.declared) {
-      label = `${seatMetas[lastEvent.seat].nickname} 宣战一打三`;
-      SoundEngine.playDeclare();
-    } else if (lastEvent.type === 'PLAY') {
-      const t = lastEvent.combo.type;
-      if (t === 'JOKER_BOMB') {
-        label = '双王炸';
-        SoundEngine.playJokerBomb();
-      } else if (t === 'BOMB_2222') {
-        label = '四2炸弹';
-        SoundEngine.playBomb();
-      } else if (t === 'BOMB_4') {
-        label = '炸弹';
-        SoundEngine.playBomb();
-      } else if (t === 'REAL_50K') {
-        label = formatComboName(lastEvent.combo);
-        SoundEngine.play50K();
-      } else if (t === 'FAKE_50K') {
-        label = '假五十K';
-        SoundEngine.play50K();
-      } else {
-        SoundEngine.playCard(lastEvent.combo.cards.length);
+    if (lastRoundIdRef.current !== obs.roundId) {
+      lastRoundIdRef.current = obs.roundId;
+      lastProcessedSeqRef.current = 0;
+      setActiveVfx(null);
+      setShakeClass(null);
+      setSplitAlertText(null);
+      setFxLabel(null);
+    }
+
+    const newEvents = obs.eventLog.filter(
+      (ev) => ev.seq > lastProcessedSeqRef.current,
+    );
+    if (newEvents.length === 0) return;
+    lastProcessedSeqRef.current = newEvents[newEvents.length - 1].seq;
+
+    const triggerVfx = (vfx: Omit<ActiveVfx, 'id'>, durationMs: number, shake?: 'shake-heavy' | 'shake-medium') => {
+      if (!animationsEnabled) return;
+      if (vfxTimerRef.current) clearTimeout(vfxTimerRef.current);
+      setActiveVfx({ ...vfx, id: Date.now() + Math.random() });
+      vfxTimerRef.current = setTimeout(() => setActiveVfx(null), durationMs);
+      if (shake) {
+        if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+        setShakeClass(null);
+        requestAnimationFrame(() => {
+          setShakeClass(shake);
+        });
+        shakeTimerRef.current = setTimeout(() => setShakeClass(null), shake === 'shake-heavy' ? 460 : 300);
       }
-    } else if (lastEvent.type === 'PASS') {
-      SoundEngine.playPass();
-    } else if (lastEvent.type === 'TRICK_END' && lastEvent.pointsWon > 0) {
-      SoundEngine.playScore();
-    } else if (lastEvent.type === 'SURRENDER') {
-      label = `${seatMetas[lastEvent.seat].nickname} 选择认输`;
-      SoundEngine.playPass();
+    };
+
+    for (const ev of newEvents) {
+      if (ev.type === 'DECLARE' && ev.declared) {
+        SoundEngine.playDeclare();
+        triggerVfx(
+          {
+            kind: 'DECLARE',
+            title: '宣 战 · 一 打 三',
+            subtitle: `${seatMetas[ev.seat].nickname} 亮剑独挑三家（净胜积分 ×2）`,
+          },
+          1450,
+          'shake-heavy',
+        );
+      } else if (ev.type === 'PLAY') {
+        const t = ev.combo.type;
+        const actorName = seatMetas[ev.seat].nickname;
+        const isOvertake = isTrickOvertakeAtSeq(obs.eventLog, ev.seq);
+
+        if (t === 'JOKER_BOMB') {
+          SoundEngine.playJokerBomb();
+          triggerVfx(
+            {
+              kind: 'JOKER_BOMB',
+              title: '双 王 炸',
+              subtitle: `${actorName} 祭出大小王霸屏绝杀！`,
+            },
+            1580,
+            'shake-heavy',
+          );
+        } else if (t === 'BOMB_2222') {
+          SoundEngine.playBomb(true);
+          triggerVfx(
+            {
+              kind: 'BOMB_2222',
+              title: '四 2 炸 弹',
+              subtitle: `${actorName} 怒炸四个 2！`,
+            },
+            1280,
+            'shake-heavy',
+          );
+        } else if (t === 'BOMB_4') {
+          SoundEngine.playBomb(false);
+          triggerVfx(
+            {
+              kind: 'BOMB_4',
+              title: '炸 弹 !',
+              subtitle: `${actorName} 打出 ${formatComboName(ev.combo)}`,
+            },
+            1220,
+            'shake-medium',
+          );
+        } else if (t === 'REAL_50K') {
+          SoundEngine.play50K(true);
+          triggerVfx(
+            {
+              kind: 'REAL_50K',
+              title: formatComboName(ev.combo),
+              subtitle: `${actorName} 同花五十K压阵！`,
+              suitSymbol: ev.combo.suitOrder
+                ? SUIT_SYMBOL_BY_ORDER[ev.combo.suitOrder]
+                : undefined,
+            },
+            1200,
+          );
+        } else if (t === 'FAKE_50K') {
+          SoundEngine.play50K(false);
+          triggerVfx(
+            {
+              kind: 'FAKE_50K',
+              title: '假 五 十 K',
+              subtitle: `${actorName} 出牌假五十K`,
+            },
+            1150,
+          );
+        } else {
+          SoundEngine.playCard(ev.combo.cards.length);
+          SoundEngine.playComboVoice(t, isOvertake, ev.combo.mainRank);
+        }
+
+        // Public 真五十K break detection
+        if (t !== 'REAL_50K') {
+          const prevBroken = getBrokenSuitsBeforeSeq(obs.eventLog, ev.seq);
+          const newlyBroken: Array<{ suit: string; cards: string[] }> = [];
+          for (const c of ev.combo.cards) {
+            if (c.points > 0 && c.suit !== 'JOKER' && !prevBroken.has(c.suit)) {
+              let item = newlyBroken.find((x) => x.suit === c.suit);
+              if (!item) {
+                item = { suit: c.suit, cards: [] };
+                newlyBroken.push(item);
+              }
+              item.cards.push(`${SUIT_SYMBOL_BY_ORDER[c.suit === 'SPADE' ? 4 : c.suit === 'HEART' ? 3 : c.suit === 'CLUB' ? 2 : 1]}${c.rank}`);
+            }
+          }
+          if (newlyBroken.length > 0) {
+            const detail = newlyBroken
+              .map(
+                (b) =>
+                  `${SUIT_NAME_MAP[b.suit] ?? ''}(${b.cards.join('/')})`,
+              )
+              .join('、');
+            setSplitAlertText(`⚡ ${actorName} 拆开真五十K：${detail}`);
+            if (splitTimerRef.current) clearTimeout(splitTimerRef.current);
+            splitTimerRef.current = setTimeout(() => setSplitAlertText(null), 2600);
+            if (ev.combo.bombTier === 0) {
+              SoundEngine.playSplit50KAlert(isOvertake || ev.combo.cards.length >= 2 ? 520 : 120);
+            }
+          }
+        }
+      } else if (ev.type === 'PASS') {
+        SoundEngine.playPass();
+      } else if (ev.type === 'TRICK_END' && ev.pointsWon > 0) {
+        SoundEngine.playScore();
+      } else if (ev.type === 'SURRENDER') {
+        SoundEngine.playPass();
+        if (animationsEnabled) {
+          setFxLabel(`${seatMetas[ev.seat].nickname} 选择认输`);
+          if (fxTimerRef.current) clearTimeout(fxTimerRef.current);
+          fxTimerRef.current = setTimeout(() => setFxLabel(null), 1150);
+        }
+      }
     }
-    if (label && animationsEnabled) {
-      setFxLabel(label);
-      const t = setTimeout(() => setFxLabel(null), 1050);
-      return () => clearTimeout(t);
-    }
-  }, [lastEvent?.seq, animationsEnabled, seatMetas]);
+  }, [obs.roundId, obs.eventLog, animationsEnabled, seatMetas]);
 
   const isMyDeclareTurn =
     obs.phase === 'DECLARATION' && obs.declarationTurnSeat === selfSeat;
@@ -267,6 +441,33 @@ export function GameTable({
     }
     onPlay([...selectedIds]);
   };
+
+  const appearedScoreIds = useMemo(
+    () => new Set(obs.playedScoreCards.map((e) => e.card.id)),
+    [obs.playedScoreCards],
+  );
+
+  const wholeReal50KSuits = useMemo(() => {
+    const whole = new Set<string>();
+    for (const ev of obs.eventLog) {
+      if (ev.type === 'PLAY' && ev.combo.type === 'REAL_50K') {
+        whole.add(ev.combo.cards[0].suit);
+      }
+    }
+    return whole;
+  }, [obs.eventLog]);
+
+  const brokenReal50KSuits = useMemo(() => {
+    const broken = new Set<string>();
+    for (const ev of obs.eventLog) {
+      if (ev.type === 'PLAY' && ev.combo.type !== 'REAL_50K') {
+        for (const c of ev.combo.cards) {
+          if (c.points > 0 && c.suit !== 'JOKER') broken.add(c.suit);
+        }
+      }
+    }
+    return broken;
+  }, [obs.eventLog]);
 
   const appearedPoints = useMemo(
     () => obs.playedScoreCards.reduce((acc, e) => acc + e.card.points, 0),
@@ -477,21 +678,26 @@ export function GameTable({
   };
 
   return (
-    <div className="table-root" data-theme={theme}>
+    <div
+      className={`table-root ${shakeClass ?? ''}`}
+      data-theme={theme}
+    >
       <div className="theme-layer" />
 
       <header className="table-topbar">
         <div className="table-topbar-left">
           <button
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-sm topbar-compact-btn"
             onClick={onExit}
             title="退出对局"
           >
-            <LogOut size={15} />
+            <LogOut size={14} />
           </button>
-          <span className="pill">第 {obs.roundNumber} 局</span>
+          <span className="pill" style={{ padding: '3px 7px', fontSize: 11 }}>
+            第{obs.roundNumber}局
+          </span>
           <button
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-sm topbar-compact-btn"
             onClick={() => {
               if (
                 canDirectRedeal &&
@@ -505,83 +711,76 @@ export function GameTable({
             }}
             title={canDirectRedeal ? '重新发牌' : '请求房主重发'}
           >
-            <RefreshCw size={14} />
-            <span style={{ fontSize: 12 }}>重发</span>
+            <RefreshCw size={13} />
+            <span>重发</span>
           </button>
           {obs.phase !== 'FINISHED' && !obs.players[selfSeat].finishPlace && (
             <button
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-sm topbar-compact-btn"
               style={{ color: '#fca5a5' }}
               onClick={() => setConfirmAction('SURRENDER')}
               title="认输并结束本局"
             >
-              <Flag size={14} />
-              <span style={{ fontSize: 12 }}>认输</span>
+              <Flag size={13} />
+              <span>认输</span>
             </button>
           )}
         </div>
 
         <div className="table-topbar-center">
-          <span className={`pill ${identityPill.cls}`}>
-            {identityPill.revealed ? <Eye size={12} /> : <EyeOff size={12} />}
+          <span className={`pill ${identityPill.cls}`} style={{ padding: '3px 7px', fontSize: 11 }}>
+            {identityPill.revealed ? <Eye size={11} /> : <EyeOff size={11} />}
             {identityPill.text}
           </span>
-          <button
-            className="pill"
-            style={{ cursor: 'pointer' }}
-            onClick={() => setShowScoreTracker(true)}
-            title="查看 5/10/K 分牌与花色统计"
-          >
-            <Coins size={12} color="var(--accent-amber)" />
-            分牌 {appearedPoints}/100
-          </button>
           {turnRemainingSec != null && obs.phase !== 'FINISHED' && (
-            <span className="pill">{turnRemainingSec}s</span>
+            <span className="pill" style={{ padding: '3px 6px', fontSize: 11 }}>
+              {turnRemainingSec}s
+            </span>
           )}
         </div>
 
         <div className="table-topbar-right">
           <button
-            className={`btn btn-sm ${showMusicMenu ? 'btn-primary' : 'btn-ghost'}`}
+            className={`btn btn-sm topbar-compact-btn ${showMusicMenu ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => setShowMusicMenu((v) => !v)}
             title={`背景音乐：${bgmEnabled ? activeBgmMeta.label : '已静音'}`}
           >
-            {bgmEnabled ? <Music size={15} /> : <VolumeX size={15} />}
+            {bgmEnabled ? <Music size={14} /> : <VolumeX size={14} />}
           </button>
           <button
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-sm topbar-compact-btn"
             onClick={() => setShowRoundHistory(true)}
             title="逐轮出牌记录"
           >
-            <History size={15} />
+            <History size={14} />
           </button>
           <button
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-sm topbar-compact-btn"
             onClick={onCycleTheme}
             title={`切换桌面主题（当前：${THEME_NAMES[theme]}）`}
           >
-            <Palette size={15} />
+            <Palette size={14} />
           </button>
           <button
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-sm topbar-compact-btn"
             onClick={() => setShowSpeculation((v) => !v)}
             title="阵营推理参考"
           >
-            <HelpCircle size={15} />
+            <HelpCircle size={14} />
           </button>
           <button
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-sm topbar-compact-btn"
             onClick={onOpenRules}
             title="游戏规则"
           >
-            <BookOpen size={15} />
+            <BookOpen size={14} />
           </button>
           <button
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-sm topbar-compact-btn"
             onClick={onOpenSettings}
             title="设置"
           >
-            <Settings size={15} />
+            <Settings size={14} />
           </button>
         </div>
       </header>
@@ -594,11 +793,60 @@ export function GameTable({
         <section className="table-center">
           <div className="table-oval">
             <div
+              className="table-score-strip"
+              onClick={() => setShowScoreTracker(true)}
+              title="点击查看 5/10/K 分牌与各家收分详情"
+              role="button"
+            >
+              {SCORE_SUIT_MATRIX.map((suit) => {
+                const isWhole = wholeReal50KSuits.has(suit.key);
+                const isBroken = brokenReal50KSuits.has(suit.key);
+                return (
+                  <span key={suit.key} className="score-suit-group">
+                    <span className={suit.isRed ? 'score-suit-card red appeared' : 'score-suit-card black appeared'} style={{ background: 'none', boxShadow: 'none' }}>
+                      {suit.sym}
+                    </span>
+                    {(['5', '10', 'K'] as const).map((rank) => {
+                      const seen = appearedScoreIds.has(`${suit.pfx}${rank}`);
+                      return (
+                        <span
+                          key={rank}
+                          className={`score-suit-card ${suit.isRed ? 'red' : 'black'} ${seen ? 'appeared' : ''}`}
+                        >
+                          {rank}
+                        </span>
+                      );
+                    })}
+                    {isWhole ? (
+                      <span className="score-suit-tag whole">整</span>
+                    ) : isBroken ? (
+                      <span className="score-suit-tag broken">拆</span>
+                    ) : null}
+                  </span>
+                );
+              })}
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: 'var(--accent-amber-bright)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {appearedPoints}/100分
+              </span>
+            </div>
+
+            {splitAlertText && (
+              <div className="split-50k-banner">{splitAlertText}</div>
+            )}
+
+            <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: 8,
-                fontSize: 12,
+                gap: 6,
+                fontSize: 11,
                 color: 'var(--text-secondary)',
               }}
             >
@@ -829,6 +1077,8 @@ export function GameTable({
           onClose={() => setShowRoundHistory(false)}
         />
       )}
+
+      <TableVfxOverlay activeVfx={animationsEnabled ? activeVfx : null} />
 
       {showMusicMenu && (
         <div

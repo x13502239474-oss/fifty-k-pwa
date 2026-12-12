@@ -1,3 +1,4 @@
+import { sortCardsByRank } from './CardEngine.js';
 import type {
   Card,
   GameState,
@@ -297,6 +298,11 @@ export function buildPlayerObservation(
           Card[],
           Card[],
         ])
+      : null,
+    finalRemainingHands: isFinished
+      ? (state.hands.map((h) =>
+          sortCardsByRank(h).map((c) => ({ ...c })),
+        ) as [Card[], Card[], Card[], Card[]])
       : null,
     settlement: isFinished && state.settlement ? { ...state.settlement } : null,
   };

@@ -255,10 +255,26 @@ function scoreMove(
   const movePoints = sumCardPoints(move.cards);
   const trickPoints = existingTablePoints + movePoints;
 
+  const isDeclared1v3Ally =
+    !isLead &&
+    winningSeat !== null &&
+    obs.declaredSeat !== null &&
+    obs.declaredSeat !== obs.viewerSeat &&
+    winningSeat !== obs.declaredSeat;
+  const isConfirmedAlly =
+    !isLead &&
+    winningSeat !== null &&
+    (isDeclared1v3Ally ||
+      obs.viewerKnownTeams.knownRoleBySeat[winningSeat] === 'TEAMMATE');
+  const isLikelyAlly =
+    !isLead &&
+    winningSeat !== null &&
+    (isConfirmedAlly || belief.seatBeliefs[winningSeat].teammateProb >= 0.82);
+
   // L1 Novice: crude greedy, poor bomb judgment, noisy
   if (level === 1) {
     let s = -move.mainRank * 1.4 + move.cards.length * 3.5;
-    if (!isLead && move.bombTier > 0) s += 5;
+    if (!isLead && move.bombTier > 0) s += isConfirmedAlly && rem.length > 0 ? -40 : 5;
     if (isLead && move.bombTier > 0) s -= 6;
     return s + (rng() - 0.5) * 18;
   }
@@ -267,14 +283,18 @@ function scoreMove(
   if (level === 2) {
     let s = move.cards.length * 7 - move.mainRank * 1.1;
     if (move.bombTier > 0) {
-      const killingJoker =
-        !isLead &&
-        winningCombo.cards.some((c) => c.rank === 'BJ' || c.rank === 'SJ');
-      s -= isLead
-        ? 48
-        : existingTablePoints >= 15 || killingJoker
-          ? 6
-          : 44;
+      if (!isLead && isConfirmedAlly && rem.length > 0) {
+        s -= 120;
+      } else {
+        const killingJoker =
+          !isLead &&
+          winningCombo.cards.some((c) => c.rank === 'BJ' || c.rank === 'SJ');
+        s -= isLead
+          ? 48
+          : existingTablePoints >= 15 || killingJoker
+            ? 6
+            : 44;
+      }
     } else if (!isLead && move.mainRank >= 15 && existingTablePoints < 10) {
       s -= 10;
     }
@@ -291,7 +311,12 @@ function scoreMove(
   const strengthDelta = after.strengthScore - before.strengthScore;
   const minOppCards = getActiveMinOpponentCards(obs, belief);
 
-  let score = turnDelta * 16 + strengthDelta * 0.95;
+  const turnWeight = level === 3 ? 12 : 16;
+  const strengthWeight = level === 3 ? 0.65 : 0.95;
+  let score = turnDelta * turnWeight + strengthDelta * strengthWeight;
+  if (level === 3) {
+    score += (rng() - 0.5) * 5;
+  }
   score -= after.leftoverBareTriples * 28;
 
   // Never break bombs / real 50K for normal plays
@@ -314,6 +339,12 @@ function scoreMove(
     if (isLead) {
       // Never throw away 50K or bombs on lead when > 3 cards left
       score -= bombCost + (rem.length > 3 ? 38 : 4);
+    } else if (isConfirmedAlly && rem.length > 0) {
+      // Strictly never friendly-fire bomb a confirmed 1v3 or 2v2 teammate!
+      score -= 160;
+    } else if (isLikelyAlly && rem.length > 0) {
+      // Deter bombing a high-probability ally without over-folding
+      score -= 45;
     } else {
       const wIsOpp =
         winningSeat === null || belief.seatBeliefs[winningSeat].opponentProb >= 0.45;
@@ -681,6 +712,24 @@ export function decideAction(
   // Decide whether to PASS when following
   if (obs.currentTrick.winningCombo !== null) {
     const winningSeat = obs.currentTrick.winningSeat!;
+    const isDeclared1v3Ally =
+      obs.declaredSeat !== null &&
+      obs.declaredSeat !== obs.viewerSeat &&
+      winningSeat !== obs.declaredSeat;
+    const isConfirmedAlly =
+      isDeclared1v3Ally ||
+      obs.viewerKnownTeams.knownRoleBySeat[winningSeat] === 'TEAMMATE';
+
+    // Hard rule: L2+ AI NEVER bombs/50Ks a confirmed 1v3 or 2v2 teammate unless closing out the round!
+    if (
+      level >= 2 &&
+      isConfirmedAlly &&
+      bestMove.bombTier > 0 &&
+      obs.viewerHand.length > bestMove.cards.length
+    ) {
+      return { type: 'PASS' };
+    }
+
     const wBelief = belief.seatBeliefs[winningSeat];
     const minOppCards = getActiveMinOpponentCards(obs, belief);
     const trickPts = obs.currentTrick.tablePoints;
@@ -692,7 +741,7 @@ export function decideAction(
       passScore = trickPts >= 10 ? -20 : -12;
     } else {
       const isStrongAlly =
-        wBelief.teammateProb >= (level >= 4 ? 0.65 : 0.72);
+        isConfirmedAlly || wBelief.teammateProb >= (level >= 4 ? 0.65 : 0.72);
       if (isStrongAlly && obs.players[winningSeat].handCount <= 4) {
         passScore = 28;
       } else if (isStrongAlly && trickPts < 15) {

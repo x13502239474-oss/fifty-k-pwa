@@ -47,10 +47,6 @@ export function PlayingCard({
         alt={card.id}
         draggable={false}
       />
-
-      {card.points > 0 && (
-        <span className="card-point-badge">{card.points}</span>
-      )}
     </div>
   );
 }
