@@ -216,7 +216,7 @@ function estimateHoldLeadProb(
     let beaten = false;
     for (const opp of world) {
       const responses = findAllLegalMoves(opp.hand, move, {
-        canPlayFourTwosBomb: obs.declaredSeat === opp.seat,
+        canPlayFourTwosBomb: obs.declaredSeat !== null,
         config: obs.config,
       });
       if (responses.length > 0) {

@@ -19,8 +19,8 @@ export function evaluateDeclaration(
   const twosCount = hand.filter((c) => c.rank === '2').length;
   const acesCount = hand.filter((c) => c.rank === 'A').length;
 
-  // Analyze hand ASSUMING we declare (so 2222 unlocks if dual jokers)
-  const analysis = decomposeHand(hand, hasDualJokers, obs.config);
+  // Analyze hand ASSUMING we declare (declaring unlocks 2222 for the round regardless of jokers)
+  const analysis = decomposeHand(hand, true, obs.config);
 
   if (level === 1) {
     // Novice: overly optimistic or random mistakes

@@ -58,7 +58,7 @@ export function RulesModal({ onClose }: RulesModalProps) {
           <section>
             <strong style={{ color: 'var(--text-primary)' }}>5. 五十K与炸弹层级</strong>
             <div>
-              双王炸 &gt; 四2炸弹（仅双王同持且已宣战可用）&gt; 普通四牌炸弹（AAAA..3333）&gt; 真五十K（♠ &gt; ♥ &gt; ♣ &gt; ♦）&gt; 假五十K（互不压制）&gt; 普通牌型。
+              双王炸 &gt; 四2炸弹（只要本局有人宣战即可用，不限双王）&gt; 普通四牌炸弹（AAAA..3333）&gt; 真五十K（♠ &gt; ♥ &gt; ♣ &gt; ♦）&gt; 假五十K（互不压制）&gt; 普通牌型。
             </div>
           </section>
 

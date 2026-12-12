@@ -77,7 +77,7 @@ export function validatePlay(
     return {
       ok: false,
       code: 'FORBIDDEN_2222',
-      reason: '仅当同时持有大小王且主动宣战一打三时，才可打出四个2炸弹',
+      reason: '仅当本局有人主动宣战时，才可打出四个2炸弹',
     };
   }
 

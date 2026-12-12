@@ -568,7 +568,7 @@ export class RoomManager {
         gs.currentTrick.trickNumber === 1 &&
         gs.currentTrick.plays.length === 0;
       const moves = findAllLegalMoves(gs.hands[expectedSeat], null, {
-        canPlayFourTwosBomb: false,
+        canPlayFourTwosBomb: gs.declaredSeat !== null,
         mustIncludeCardId: mustS3 ? 'S3' : undefined,
         config: gs.config,
       });

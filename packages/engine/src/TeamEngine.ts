@@ -68,14 +68,8 @@ export function resolveTrueTeams(
   };
 }
 
-export function canSeatPlayFourTwosBomb(state: GameState, seat: SeatIndex): boolean {
-  if (state.declaredSeat !== seat) return false;
-  if (state.trueTeamInfo.dualJokerSeat !== seat) return false;
-  if (state.config.fourTwosRequiresJokersStillInHand) {
-    const hand = state.hands[seat];
-    return hand.some((c) => c.rank === 'BJ') && hand.some((c) => c.rank === 'SJ');
-  }
-  return true;
+export function canSeatPlayFourTwosBomb(state: GameState, _seat: SeatIndex): boolean {
+  return state.declaredSeat !== null;
 }
 
 function computePublicPlayedJokers(state: GameState): {

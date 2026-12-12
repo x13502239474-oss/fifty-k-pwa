@@ -28,11 +28,12 @@
 | 三带二（散牌）(`TRIPLE_PLUS_TWO_SINGLES`) | 三张同点数（3..A）+ 2 张不同点数的散牌；**下家只能用更大的三带二（散牌）或五十K/炸弹压制**（与三带一、三带一对互不压制） |
 | 三带一对 (`TRIPLE_PLUS_PAIR`) | 三张同点数（3..A）+ 1 对有效对子（非 2）；下家只能用更大的三带一对或五十K/炸弹压制 |
 | 连三带单 (`AIRPLANE_SINGLES`) | ≥ 2 组连续三张（3..A）+ 等量单牌 |
+| 连三带二（散牌） (`AIRPLANE_TWO_SINGLES`) | ≥ 2 组连续三张（3..A）+ 每组带 2 张散牌（如两连三各带 2 张单牌，共 10 张） |
 | 连三带对 (`AIRPLANE_PAIRS`) | ≥ 2 组连续三张（3..A）+ 等量有效对子（翅膀对子不要求连续，不可混带单与对） |
 | 假五十K (`FAKE_50K`) | 非同花 `5 + 10 + K`；**假五十K 之间互不压制** |
 | 真五十K (`REAL_50K`) | 同花色 `5 + 10 + K`；花色大小 `黑桃 > 红桃 > 梅花 > 方块` |
 | 四牌炸弹 (`BOMB_4`) | 四张同点数（`3333..AAAA`） |
-| 四个 2 炸弹 (`BOMB_2222`) | 仅限「同时被发到大小王且已主动宣战一打三」时允许打出 |
+| 四个 2 炸弹 (`BOMB_2222`) | 只要本局有人主动宣战一打三，场上持四个 2 的任意玩家均可打出（不要求双王） |
 | 双王炸 (`JOKER_BOMB`) | 小王 + 大王 |
 
 **压制层级**：`双王炸 > 四个2炸弹 > 普通四牌炸弹（A..3）> 真五十K（♠>♥>♣>♦）> 假五十K（互不压制）> 普通牌型`。
@@ -78,7 +79,7 @@
 | `allowTwoInKicker` | `true` | 是否允许单张 `2` 作为三带一 / 连三带单的翅膀 |
 | `allowPairAsTwoSinglesInAirplane` | `true` | 连三带单时，两张同点数（非主体点数）是否可视为两张单牌 |
 | `allowBareTripleOnLastPlay` | `false` | 末手只剩 3 张同点数时是否允许裸出（默认严格禁止） |
-| `fourTwosRequiresJokersStillInHand` | `false` | 出 `2222` 炸弹时是否要求大小王仍未打出（默认按发牌时双王+已宣战判定） |
+| `fourTwosRequiresJokersStillInHand` | `false` | 历史兼容开关（当前规则已调整为：只要本局有人宣战即可出 `2222` 炸弹，不要求双王） |
 | `endImmediatelyOnThirdFinish` | `true` | 三游出完后是否立即终局（设为 `false` 则允许末游最后表态压牌） |
 | `lastPlayerRemainingCardsRule` | `'DISCARD'` | 末游手中未打出的 5/10/K 归属：`'DISCARD'`（作废）/ `'TO_FIRST_TEAM'` / `'TO_SELF'` |
 | `passWindRule` | `'CLOCKWISE_NEXT_ACTIVE'` | 出完牌赢轮后的接风权移交规则（顺位下家，不泄密） |

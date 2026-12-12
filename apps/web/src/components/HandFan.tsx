@@ -269,7 +269,7 @@ export function HandFan({
       };
     }
     if (combo.type === 'BOMB_2222' && !canPlayFourTwosBomb) {
-      return { valid: false, label: '四2炸弹需双王且主动宣战' };
+      return { valid: false, label: '四2炸弹需本局有人宣战' };
     }
     if (winningCombo && !canBeat(combo, winningCombo)) {
       return {
