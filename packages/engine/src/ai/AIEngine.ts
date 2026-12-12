@@ -411,7 +411,9 @@ function scoreMove(
   }
 
   if (isLead) {
-    if (move.type === 'AIRPLANE_PAIRS' || move.type === 'AIRPLANE_SINGLES') {
+    if (move.type === 'AIRPLANE_TWO_SINGLES') {
+      score += 22;
+    } else if (move.type === 'AIRPLANE_PAIRS' || move.type === 'AIRPLANE_SINGLES') {
       score += 20;
     } else if (move.type === 'CONSECUTIVE_PAIRS') {
       score += 15;

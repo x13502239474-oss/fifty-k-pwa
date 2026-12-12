@@ -200,4 +200,85 @@ describe('HandEvaluator & BombEngine', () => {
     expect(t2sLead).toBeDefined();
     expect(t2sLead!.cards.some((c) => c.id === 'S3')).toBe(true);
   });
+
+  it('enforces AIRPLANE_TWO_SINGLES (10 cards), isolation, and legal move generation', () => {
+    const ap2s45 = evaluateCombo(
+      cards('S4', 'H4', 'C4', 'S5', 'H5', 'C5', 'D3', 'S7', 'C8', 'H9'),
+    )!;
+    expect(ap2s45.type).toBe('AIRPLANE_TWO_SINGLES');
+    expect(ap2s45.mainRank).toBe(5);
+    expect(ap2s45.length).toBe(2);
+
+    const ap2sPairSplit = evaluateCombo(
+      cards('S4', 'H4', 'C4', 'S5', 'H5', 'C5', 'D3', 'S3', 'C7', 'H8'),
+    );
+    expect(ap2sPairSplit?.type).toBe('AIRPLANE_TWO_SINGLES');
+    expect(
+      evaluateCombo(
+        cards('S4', 'H4', 'C4', 'S5', 'H5', 'C5', 'D3', 'S3', 'C7', 'H8'),
+        { ...DEFAULT_RULE_CONFIG, allowPairAsTwoSinglesInAirplane: false },
+      ),
+    ).toBeNull();
+
+    // Two pairs remain AIRPLANE_PAIRS, not AIRPLANE_TWO_SINGLES
+    const apPairs45 = evaluateCombo(
+      cards('S4', 'H4', 'C4', 'S5', 'H5', 'C5', 'S7', 'H7', 'S8', 'H8'),
+    )!;
+    expect(apPairs45.type).toBe('AIRPLANE_PAIRS');
+
+    // Comparison & strict type isolation
+    const ap2s56 = evaluateCombo(
+      cards('S5', 'H5', 'C5', 'S6', 'H6', 'C6', 'D3', 'S7', 'C8', 'H9'),
+    )!;
+    const ap1s56 = evaluateCombo(
+      cards('S5', 'H5', 'C5', 'S6', 'H6', 'C6', 'D3', 'S7'),
+    )!;
+    expect(canBeat(ap2s56, ap2s45)).toBe(true);
+    expect(canBeat(ap2s45, ap2s56)).toBe(false);
+    expect(canBeat(ap2s56, apPairs45)).toBe(false);
+    expect(canBeat(apPairs45, ap2s45)).toBe(false);
+    expect(canBeat(ap2s56, ap1s56)).toBe(false);
+    expect(canBeat(ap1s56, ap2s45)).toBe(false);
+
+    // 50K and bombs still beat AIRPLANE_TWO_SINGLES
+    const fake50K = evaluateCombo(cards('S5', 'H10', 'CK'))!;
+    const bomb3 = evaluateCombo(cards('S3', 'H3', 'C3', 'D3'))!;
+    expect(canBeat(fake50K, ap2s45)).toBe(true);
+    expect(canBeat(bomb3, ap2s45)).toBe(true);
+
+    // Reject illegal kicker shapes & body 2s
+    expect(
+      evaluateCombo(cards('S4', 'H4', 'C4', 'S5', 'H5', 'C5', 'S7', 'H7', 'C7', 'D8')),
+    ).toBeNull();
+    expect(
+      evaluateCombo(cards('S4', 'H4', 'C4', 'S5', 'H5', 'C5', 'D4', 'S7', 'C8', 'H9')),
+    ).toBeNull();
+    expect(
+      evaluateCombo(cards('SA', 'HA', 'CA', 'S2', 'H2', 'C2', 'D3', 'S4', 'C6', 'H7')),
+    ).toBeNull();
+    expect(
+      evaluateCombo(
+        cards('S4', 'H4', 'C4', 'S5', 'H5', 'C5', 'D3', 'S7', 'C8', 'S2'),
+        { ...DEFAULT_RULE_CONFIG, allowTwoInKicker: false },
+      ),
+    ).toBeNull();
+
+    // findAllLegalMoves beats AIRPLANE_TWO_SINGLES (splits a pair when needed, never emitting AIRPLANE_PAIRS)
+    const replyHand = cards('S6', 'H6', 'C6', 'S7', 'H7', 'C7', 'S3', 'H3', 'S9', 'H9', 'D10');
+    const legalReplies = findAllLegalMoves(replyHand, ap2s45, {
+      canPlayFourTwosBomb: false,
+    });
+    expect(legalReplies.some((m) => m.type === 'AIRPLANE_TWO_SINGLES')).toBe(true);
+    expect(legalReplies.some((m) => m.type === 'AIRPLANE_PAIRS')).toBe(false);
+
+    // Leading with mustIncludeCardId: 'S3' emits a valid AIRPLANE_TWO_SINGLES containing S3
+    const leadHand = cards('S4', 'H4', 'C4', 'S5', 'H5', 'C5', 'S3', 'D7', 'C8', 'H9');
+    const legalLeads = findAllLegalMoves(leadHand, null, {
+      canPlayFourTwosBomb: false,
+      mustIncludeCardId: 'S3',
+    });
+    const ap2sLead = legalLeads.find((m) => m.type === 'AIRPLANE_TWO_SINGLES');
+    expect(ap2sLead).toBeDefined();
+    expect(ap2sLead!.cards.some((c) => c.id === 'S3')).toBe(true);
+  });
 });

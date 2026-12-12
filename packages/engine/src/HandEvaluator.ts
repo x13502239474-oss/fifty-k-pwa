@@ -266,10 +266,10 @@ export function evaluateCombo(
     }
   }
 
-  // Airplane with pairs (5 * k cards, k >= 2)
+  // Airplane with pairs (5 * k cards, k >= 2) or Airplane with two singles per triple (5 * k cards, k >= 2)
   if (n >= 10 && n % 5 === 0) {
     const k = n / 5;
-    const airplaneMax = findAirplaneRun(byRank, k, (runRanks, kickers) => {
+    const airplanePairsMax = findAirplaneRun(byRank, k, (runRanks, kickers) => {
       if (kickers.length !== 2 * k) return false;
       const kickerMap = groupCardsByRankValue(kickers);
       for (const [r, list] of kickerMap.entries()) {
@@ -280,8 +280,27 @@ export function evaluateCombo(
       }
       return true;
     });
-    if (airplaneMax !== null) {
-      return makeCombo('AIRPLANE_PAIRS', cards, airplaneMax, k);
+    if (airplanePairsMax !== null) {
+      return makeCombo('AIRPLANE_PAIRS', cards, airplanePairsMax, k);
+    }
+
+    const airplaneTwoSinglesMax = findAirplaneRun(byRank, k, (runRanks, kickers) => {
+      if (kickers.length !== 2 * k) return false;
+      const kickerCounts = new Map<number, number>();
+      for (const c of kickers) {
+        if (!config.allowTwoInKicker && c.rankValue === 15) return false;
+        // Avoid ambiguity with a 4-of-a-kind overlapping body rank
+        if (runRanks.has(c.rankValue)) return false;
+        kickerCounts.set(c.rankValue, (kickerCounts.get(c.rankValue) ?? 0) + 1);
+      }
+      const maxPerRank = config.allowPairAsTwoSinglesInAirplane ? Math.min(k, 2) : 1;
+      for (const count of kickerCounts.values()) {
+        if (count > maxPerRank) return false;
+      }
+      return true;
+    });
+    if (airplaneTwoSinglesMax !== null) {
+      return makeCombo('AIRPLANE_TWO_SINGLES', cards, airplaneTwoSinglesMax, k);
     }
   }
 
@@ -566,6 +585,105 @@ export function findAllLegalMoves(
         const kickerSets = generateCombinations(dedupedKickers, len, 12);
         for (const ks of kickerSets) {
           pushIfBeats(evaluateCombo([...body, ...ks], config));
+        }
+      }
+    }
+  }
+
+  // 6b. AIRPLANE_TWO_SINGLES
+  if (wantType('AIRPLANE_TWO_SINGLES')) {
+    const minLen = currentCombo ? currentCombo.length : 2;
+    const maxLen = currentCombo
+      ? currentCombo.length
+      : Math.floor(hand.length / 5);
+    for (let len = minLen; len <= maxLen; len++) {
+      for (let start = 3; start <= 14 - len + 1; start++) {
+        const end = start + len - 1;
+        if (currentCombo && end <= currentCombo.mainRank) continue;
+        let ok = true;
+        const body: Card[] = [];
+        const bodyRanks = new Set<number>();
+        for (let r = start; r <= end; r++) {
+          const list = byRank.get(r);
+          if (!list || list.length < 3) {
+            ok = false;
+            break;
+          }
+          bodyRanks.add(r);
+          body.push(...pickPreferredCards(list, 3, protectedIds, mustId));
+        }
+        if (!ok) continue;
+
+        const bodyHasMust = mustId ? body.some((c) => c.id === mustId) : false;
+        const availableKickers = sortCardsByRank(
+          hand.filter(
+            (c) =>
+              !bodyRanks.has(c.rankValue) &&
+              (config.allowTwoInKicker || c.rankValue !== 15),
+          ),
+        ).reverse(); // smallest first
+
+        // Prioritize genuine singletons over multi-card ranks, then smaller ranks first
+        availableKickers.sort((a, b) => {
+          const ca = byRank.get(a.rankValue)!.length === 1 ? 0 : 1;
+          const cb = byRank.get(b.rankValue)!.length === 1 ? 0 : 1;
+          if (ca !== cb) return ca - cb;
+          if (a.rankValue !== b.rankValue) return a.rankValue - b.rankValue;
+          return a.points - b.points;
+        });
+
+        const byKickerRank = groupCardsByRankValue(availableKickers);
+        const dedupedKickers: Card[] = [];
+        const sortedKickerRanks = [...byKickerRank.keys()].sort((a, b) => {
+          const ca = byKickerRank.get(a)!.length === 1 ? 0 : 1;
+          const cb = byKickerRank.get(b)!.length === 1 ? 0 : 1;
+          if (ca !== cb) return ca - cb;
+          return a - b;
+        });
+        // Pass 1: 1 card per distinct rank
+        for (const r of sortedKickerRanks) {
+          dedupedKickers.push(
+            pickPreferredCards(byKickerRank.get(r)!, 1, protectedIds, mustId)[0],
+          );
+        }
+        // Pass 2: optional 2nd card per multi-card rank when allowed
+        if (config.allowPairAsTwoSinglesInAirplane) {
+          for (const r of sortedKickerRanks) {
+            const list = byKickerRank.get(r)!;
+            if (list.length >= 2) {
+              const picked2 = pickPreferredCards(list, 2, protectedIds, mustId);
+              if (picked2[1]) {
+                dedupedKickers.push(picked2[1]);
+              }
+            }
+          }
+        }
+
+        const pushIfTwoSingles = (candidateCards: Card[]) => {
+          const combo = evaluateCombo(candidateCards, config);
+          if (combo && combo.type === 'AIRPLANE_TWO_SINGLES') {
+            pushIfBeats(combo);
+          }
+        };
+
+        if (mustId && !bodyHasMust) {
+          const mustCard = hand.find((c) => c.id === mustId);
+          if (
+            mustCard &&
+            !bodyRanks.has(mustCard.rankValue) &&
+            (config.allowTwoInKicker || mustCard.rankValue !== 15)
+          ) {
+            const rest = dedupedKickers.filter((c) => c.id !== mustCard.id);
+            const restSets = generateCombinations(rest, 2 * len - 1, 16);
+            for (const rs of restSets) {
+              pushIfTwoSingles([...body, mustCard, ...rs]);
+            }
+          }
+        } else {
+          const kickerSets = generateCombinations(dedupedKickers, 2 * len, 16);
+          for (const ks of kickerSets) {
+            pushIfTwoSingles([...body, ...ks]);
+          }
         }
       }
     }

@@ -6,7 +6,7 @@
   background: var(--bg-felt);
   position: relative;
   overflow: hidden;
-  padding-top: var(--safe-top);
+  padding-top: 0;
   padding-bottom: var(--safe-bottom);
   padding-left: var(--safe-left);
   padding-right: var(--safe-right);
@@ -17,7 +17,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  padding: 4px 8px;
+  padding: calc(env(safe-area-inset-top, 0px) + 6px) 8px 6px;
   border-bottom: 1px solid var(--border-subtle);
   background: rgba(10, 14, 22, 0.72);
   backdrop-filter: blur(10px);
@@ -26,6 +26,21 @@
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+@media (max-width: 899px) {
+  .table-topbar {
+    padding: calc(env(safe-area-inset-top, 0px) + 14px) 6px 5px;
+  }
+}
+
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 899px) and (min-height: 740px),
+    (display-mode: standalone) and (max-width: 899px) {
+    .table-topbar {
+      padding-top: max(calc(env(safe-area-inset-top, 0px) + 16px), 58px);
+    }
+  }
 }
 
 .table-topbar::-webkit-scrollbar {
@@ -601,7 +616,9 @@
 
 @media (max-width: 520px) {
   .table-topbar {
-    padding: 3px 6px;
+    padding-left: 6px;
+    padding-right: 6px;
+    padding-bottom: 4px;
     gap: 3px;
   }
 

@@ -61,7 +61,18 @@ function detectInitialRoomCode(): string | null {
 
 export function App() {
   const [settings, setSettings] = useState<UserSettings>(() => {
-    const s = loadSettings();
+    const raw = loadSettings();
+    const forceMute =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('mute') === '1';
+    const s = forceMute
+      ? {
+          ...raw,
+          soundEnabled: false,
+          voiceEnabled: false,
+          bgmEnabled: false,
+        }
+      : raw;
     SoundEngine.setEnabled(s.soundEnabled);
     SoundEngine.setVoiceEnabled(s.voiceEnabled);
     SoundEngine.setBgmConfig({

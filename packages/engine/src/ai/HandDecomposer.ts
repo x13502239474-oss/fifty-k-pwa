@@ -190,6 +190,28 @@ export function decomposeHand(
     const eligibleSingles = availSingles.filter(
       (c) => config.allowTwoInKicker || c.rankValue !== 15,
     );
+    // Prefer shedding 2*k low distinct-rank dead singles via AIRPLANE_TWO_SINGLES
+    const distinctLow: Card[] = [];
+    for (const c of eligibleSingles) {
+      if (c.rankValue > 13) continue;
+      if (!distinctLow.some((d) => d.rankValue === c.rankValue)) {
+        distinctLow.push(c);
+        if (distinctLow.length === 2 * k) break;
+      }
+    }
+    if (distinctLow.length === 2 * k) {
+      const combo = evaluateCombo([...bodyCards, ...distinctLow], config);
+      if (combo && combo.type === 'AIRPLANE_TWO_SINGLES') {
+        airplanes.push(combo);
+        const removeSet = new Set(distinctLow.map((c) => c.id));
+        for (let i = availSingles.length - 1; i >= 0; i--) {
+          if (removeSet.has(availSingles[i].id)) {
+            availSingles.splice(i, 1);
+          }
+        }
+        continue;
+      }
+    }
     if (eligibleSingles.length >= k) {
       const chosen = eligibleSingles.slice(0, k);
       const combo = evaluateCombo([...bodyCards, ...chosen], config);

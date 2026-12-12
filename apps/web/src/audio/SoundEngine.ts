@@ -535,6 +535,7 @@ class SoundEngineImpl {
         this.playVoice('wushik', 1.0);
         return;
       case 'AIRPLANE_SINGLES':
+      case 'AIRPLANE_TWO_SINGLES':
       case 'AIRPLANE_PAIRS':
         this.playVoice('feiji', 0.95);
         return;
