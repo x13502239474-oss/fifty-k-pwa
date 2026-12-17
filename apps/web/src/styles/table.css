@@ -340,12 +340,12 @@
 
 .trick-slot-left .trick-cards-fan[data-density='tight'] > .poker-card + .poker-card,
 .trick-slot-right .trick-cards-fan[data-density='tight'] > .poker-card + .poker-card {
-  margin-left: -24px;
+  margin-left: -23px;
 }
 
 .trick-slot-left .trick-cards-fan[data-density='ultra'] > .poker-card + .poker-card,
 .trick-slot-right .trick-cards-fan[data-density='ultra'] > .poker-card + .poker-card {
-  margin-left: -28px;
+  margin-left: -26px;
 }
 
 @media (min-width: 900px) and (min-height: 541px) {
@@ -620,13 +620,13 @@
   align-items: flex-end;
   width: 100%;
   padding-top: 16px;
-  min-height: 114px;
+  min-height: 104px;
 }
 
 @media (min-width: 900px) and (min-height: 541px) {
   .hand-fan-row {
     padding-top: 20px;
-    min-height: 138px;
+    min-height: 128px;
   }
 }
 
@@ -667,7 +667,7 @@
 
   .table-root:not(.is-landscape-mobile) .hand-fan-row {
     padding-top: 14px;
-    min-height: 108px;
+    min-height: 98px;
   }
 
   .table-root:not(.is-landscape-mobile) .seat-top .seat-badge {
@@ -722,10 +722,10 @@
 
 .table-root.is-landscape-mobile .table-arena {
   max-width: 100%;
-  grid-template-columns: 112px minmax(0, 1fr) 112px;
+  grid-template-columns: 96px minmax(0, 1fr) 96px;
   grid-template-rows: auto minmax(0, 1fr) auto;
   padding: 2px 4px;
-  gap: 3px 6px;
+  gap: 3px 4px;
 }
 
 .table-root.is-landscape-mobile .seat-top .seat-badge {
@@ -789,36 +789,57 @@
 }
 
 .table-root.is-landscape-mobile .trick-slots-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: minmax(0, 1fr);
-  grid-template-areas: 'left top bottom right';
-  gap: 2px 4px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 4px;
+  width: 100%;
 }
 
-.table-root.is-landscape-mobile .trick-slot-left,
+.table-root.is-landscape-mobile .trick-slot-left {
+  order: 1;
+}
+
+.table-root.is-landscape-mobile .trick-slot-top {
+  order: 2;
+}
+
+.table-root.is-landscape-mobile .trick-slot-bottom {
+  order: 3;
+}
+
 .table-root.is-landscape-mobile .trick-slot-right {
-  justify-self: center;
+  order: 4;
 }
 
 .table-root.is-landscape-mobile .trick-slot {
-  padding: 2px 3px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 4px;
   gap: 1px;
 }
 
+.table-root.is-landscape-mobile .trick-slot:empty {
+  flex: 0 1 40px;
+  padding: 0;
+}
+
 .table-root.is-landscape-mobile .trick-cards-fan[data-density='loose'] > .poker-card + .poker-card {
-  margin-left: -10px;
+  margin-left: -8px;
 }
 
 .table-root.is-landscape-mobile .trick-cards-fan[data-density='medium'] > .poker-card + .poker-card {
-  margin-left: -16px;
+  margin-left: -14px;
 }
 
 .table-root.is-landscape-mobile .trick-cards-fan[data-density='tight'] > .poker-card + .poker-card {
-  margin-left: -22px;
+  margin-left: -19px;
 }
 
 .table-root.is-landscape-mobile .trick-cards-fan[data-density='ultra'] > .poker-card + .poker-card {
-  margin-left: -26px;
+  margin-left: -22px;
 }
 
 .table-root.is-landscape-mobile .seat-bottom {
@@ -868,19 +889,19 @@
 }
 
 .table-root.is-landscape-mobile .hand-fan-row {
-  padding-top: 12px;
-  min-height: 112px;
+  padding-top: 10px;
+  min-height: 100px;
 }
 
 @media (max-height: 384px) and (orientation: landscape) {
   .table-root.is-landscape-mobile .hand-fan-row {
-    min-height: 102px;
+    min-height: 91px;
   }
 }
 
 @media (max-width: 384px) and (orientation: portrait) {
   .app-landscape-forced .table-root.is-landscape-mobile .hand-fan-row {
-    min-height: 102px;
+    min-height: 91px;
   }
 }
 

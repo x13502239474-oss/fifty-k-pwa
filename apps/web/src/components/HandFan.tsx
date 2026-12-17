@@ -405,32 +405,34 @@ export function HandFan({
 
   const effectiveWidth = isForcedLandscape ? viewportDims.h : viewportDims.w;
   const effectiveHeight = isForcedLandscape ? viewportDims.w : viewportDims.h;
-  const containerWidth =
-    viewportDims.containerW > 0 ? viewportDims.containerW : effectiveWidth - 12;
+  const safeContainerW =
+    viewportDims.containerW > 0
+      ? Math.min(viewportDims.containerW, effectiveWidth - 8)
+      : effectiveWidth - 16;
 
   const isDesktop =
     !isMobileLandscape && effectiveWidth >= 900 && effectiveHeight > 540;
   const cardWidth = isDesktop
-    ? 84
+    ? 78
     : isMobileLandscape
       ? effectiveHeight <= 384
-        ? 66
-        : 72
+        ? 58
+        : 64
       : effectiveWidth <= 400
-        ? 64
-        : 68;
+        ? 60
+        : 63;
   const availWidth = isDesktop
-    ? Math.min(containerWidth - 16, 1020)
+    ? Math.min(safeContainerW - 16, 1020)
     : isMobileLandscape
-      ? Math.min(containerWidth - 16, 860)
-      : Math.min(containerWidth - 8, 460);
+      ? Math.min(safeContainerW - 16, 860)
+      : Math.min(safeContainerW - 12, 460);
 
   const rows = [orderedHand];
 
   const computeMarginLeft = (rowLen: number, idx: number) => {
     if (idx === 0) return 0;
-    const maxStep = isDesktop ? 52 : isMobileLandscape ? 46 : 34;
-    const minStep = isDesktop ? 28 : isMobileLandscape ? 24 : 18;
+    const maxStep = isDesktop ? 48 : isMobileLandscape ? 42 : 32;
+    const minStep = isDesktop ? 26 : isMobileLandscape ? 22 : 18;
     const needed =
       rowLen > 1 ? Math.floor((availWidth - cardWidth) / (rowLen - 1)) : maxStep;
     const step = Math.max(minStep, Math.min(maxStep, needed));
