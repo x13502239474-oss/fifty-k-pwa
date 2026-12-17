@@ -23,6 +23,8 @@ export type HandSortPreset =
   | 'SUIT_DESC'
   | 'COMBO_GROUP';
 
+export type LandscapeMode = 'auto' | 'landscape' | 'portrait';
+
 export interface UserSettings {
   soundEnabled: boolean;
   voiceEnabled: boolean;
@@ -31,6 +33,7 @@ export interface UserSettings {
   bgmVolume: number;
   animationsEnabled: boolean;
   defaultSort: HandSortPreset;
+  landscapeMode: LandscapeMode;
   aiLevel: AILevel;
   aiPaceMs: 700 | 1200 | 1600;
   theme: TabletopTheme;
@@ -111,6 +114,11 @@ export function loadSettings(): UserSettings {
         bgmVolume: parsed.bgmVolume ?? 0.3,
         animationsEnabled: parsed.animationsEnabled ?? true,
         defaultSort: sortVal,
+        landscapeMode:
+          parsed.landscapeMode === 'landscape' ||
+          parsed.landscapeMode === 'portrait'
+            ? parsed.landscapeMode
+            : 'auto',
         aiLevel: parsed.aiLevel ?? 3,
         aiPaceMs: parsed.aiPaceMs ?? 1200,
         theme: parsed.theme ?? 'starry',
@@ -132,6 +140,7 @@ export function loadSettings(): UserSettings {
     bgmVolume: 0.3,
     animationsEnabled: true,
     defaultSort: 'RANK_DESC',
+    landscapeMode: 'auto',
     aiLevel: 3,
     aiPaceMs: 1200,
     theme: 'starry',

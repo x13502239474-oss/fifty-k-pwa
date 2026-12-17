@@ -95,6 +95,33 @@ export function App() {
   const [showRules, setShowRules] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 390,
+    h: typeof window !== 'undefined' ? window.innerHeight : 844,
+  }));
+
+  useEffect(() => {
+    const syncViewport = () =>
+      setViewport({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('orientationchange', syncViewport);
+    return () => {
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('orientationchange', syncViewport);
+    };
+  }, []);
+
+  const inMatch = view.name === 'OFFLINE' || view.name === 'ONLINE';
+  const isPhysicalLandscape = viewport.w > viewport.h;
+  const isMobileLike = Math.min(viewport.w, viewport.h) <= 560;
+  const isForcedLandscape =
+    inMatch && settings.landscapeMode === 'landscape' && !isPhysicalLandscape;
+  const isMobileLandscape =
+    inMatch &&
+    (isForcedLandscape ||
+      (isPhysicalLandscape &&
+        isMobileLike &&
+        settings.landscapeMode !== 'portrait'));
 
   const triggerToast = (msg: string) => {
     setToast(msg);
@@ -195,6 +222,11 @@ export function App() {
   };
 
   const exitToHome = () => {
+    try {
+      screen.orientation?.unlock?.();
+    } catch {
+      // ignore orientation unlock failure
+    }
     if (window.location.search.includes('room=')) {
       const cleanUrl = window.location.pathname.replace(/\/room\/.*$/, '/');
       window.history.replaceState(null, '', cleanUrl);
@@ -202,9 +234,36 @@ export function App() {
     setView({ name: 'HOME' });
   };
 
+  const handleToggleLandscape = () => {
+    if (isMobileLandscape || settings.landscapeMode === 'landscape') {
+      try {
+        screen.orientation?.unlock?.();
+      } catch {
+        // ignore
+      }
+      updateSettings({
+        ...settings,
+        landscapeMode: isPhysicalLandscape ? 'portrait' : 'auto',
+      });
+      triggerToast('已切换回竖屏 / 自动方向');
+      return;
+    }
+
+    updateSettings({ ...settings, landscapeMode: 'landscape' });
+    try {
+      const ori = screen.orientation as
+        | { lock?: (o: string) => Promise<void> }
+        | undefined;
+      ori?.lock?.('landscape')?.catch(() => {});
+    } catch {
+      // fallback CSS forced landscape remains active
+    }
+    triggerToast('已切换横屏模式（牌面已放大）');
+  };
+
   return (
     <div
-      className="app-shell"
+      className={`app-shell ${isForcedLandscape ? 'app-landscape-forced' : ''} ${isMobileLandscape ? 'app-mobile-landscape' : ''}`}
       data-theme={settings.theme}
       style={{ background: 'var(--bg-felt)' }}
     >
@@ -244,6 +303,9 @@ export function App() {
         <OfflineGamePage
           settings={settings}
           nickname={nickname}
+          isMobileLandscape={isMobileLandscape}
+          isForcedLandscape={isForcedLandscape}
+          onToggleLandscape={handleToggleLandscape}
           onChangeSortPreset={handleChangeSortPreset}
           onCycleTheme={handleCycleTheme}
           onChangeBgm={handleChangeBgm}
@@ -258,6 +320,9 @@ export function App() {
         <OnlineGamePage
           intent={view.intent}
           settings={settings}
+          isMobileLandscape={isMobileLandscape}
+          isForcedLandscape={isForcedLandscape}
+          onToggleLandscape={handleToggleLandscape}
           onChangeSortPreset={handleChangeSortPreset}
           onCycleTheme={handleCycleTheme}
           onChangeBgm={handleChangeBgm}

@@ -8,6 +8,7 @@ import {
 import { getAiLevelLabel } from '../services/comboLabel.js';
 import type {
   HandSortPreset,
+  LandscapeMode,
   TabletopTheme,
   UserSettings,
 } from '../storage/localStore.js';
@@ -33,6 +34,12 @@ const SORT_PRESETS: Array<{ key: HandSortPreset; label: string }> = [
   { key: 'RANK_ASC', label: '小→大' },
   { key: 'SUIT_DESC', label: '按花色' },
   { key: 'COMBO_GROUP', label: '牌型归拢' },
+];
+
+const LANDSCAPE_OPTIONS: Array<{ key: LandscapeMode; label: string }> = [
+  { key: 'auto', label: '自动跟随' },
+  { key: 'landscape', label: '横屏模式' },
+  { key: 'portrait', label: '保持竖屏' },
 ];
 
 export function SettingsModal({
@@ -326,6 +333,29 @@ export function SettingsModal({
                   }
                 >
                   {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div style={{ marginBottom: 6, color: 'var(--text-secondary)' }}>
+              手机屏幕方向（支持旋转锁定时强制横屏）
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {LANDSCAPE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.key}
+                  className={`btn btn-sm ${
+                    settings.landscapeMode === opt.key
+                      ? 'btn-primary'
+                      : 'btn-secondary'
+                  }`}
+                  onClick={() =>
+                    onUpdateSettings({ ...settings, landscapeMode: opt.key })
+                  }
+                >
+                  {opt.label}
                 </button>
               ))}
             </div>

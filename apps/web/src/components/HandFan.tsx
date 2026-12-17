@@ -31,6 +31,8 @@ interface HandFanProps {
   canPlayFourTwosBomb: boolean;
   mustIncludeSpade3: boolean;
   enableSplit50KHint?: boolean;
+  isMobileLandscape?: boolean;
+  isForcedLandscape?: boolean;
   config: RuleConfig;
 }
 
@@ -112,11 +114,16 @@ export function HandFan({
   canPlayFourTwosBomb,
   mustIncludeSpade3,
   enableSplit50KHint = false,
+  isMobileLandscape = false,
+  isForcedLandscape = false,
   config,
 }: HandFanProps) {
-  const [viewportWidth, setViewportWidth] = useState(
-    typeof window !== 'undefined' ? window.innerWidth : 390,
-  );
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [viewportDims, setViewportDims] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 390,
+    h: typeof window !== 'undefined' ? window.innerHeight : 844,
+    containerW: 0,
+  }));
   const [customOrderIds, setCustomOrderIds] = useState<string[]>(() =>
     sortHandByPreset(hand, sortPreset).map((c) => c.id),
   );
@@ -137,9 +144,34 @@ export function HandFan({
   reorderStateRef.current = { reorderMode, draggingCardId, pickedCardId };
 
   useEffect(() => {
-    const onResize = () => setViewportWidth(window.innerWidth);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    const syncDims = () =>
+      setViewportDims((prev) => ({
+        w: window.innerWidth,
+        h: window.innerHeight,
+        containerW: wrapRef.current?.clientWidth || prev.containerW,
+      }));
+    syncDims();
+    window.addEventListener('resize', syncDims);
+    window.addEventListener('orientationchange', syncDims);
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && wrapRef.current) {
+      ro = new ResizeObserver((entries) => {
+        const w = entries[0]?.contentRect.width ?? 0;
+        if (w > 0) {
+          setViewportDims((prev) =>
+            Math.abs(prev.containerW - w) < 1 ? prev : { ...prev, containerW: w },
+          );
+        }
+      });
+      ro.observe(wrapRef.current);
+    }
+
+    return () => {
+      window.removeEventListener('resize', syncDims);
+      window.removeEventListener('orientationchange', syncDims);
+      ro?.disconnect();
+    };
   }, []);
 
   // Reset custom order ONLY on new round/redeal or explicit sort preset change; preserve user order on card plays
@@ -371,18 +403,37 @@ export function HandFan({
     setCustomOrderIds(sortHandByPreset(hand, next).map((c) => c.id));
   };
 
-  const isDesktop = viewportWidth >= 900;
-  const cardWidth = isDesktop ? 74 : viewportWidth < 400 ? 54 : 58;
-  const availWidth = Math.min(viewportWidth - 12, isDesktop ? 920 : 440);
+  const effectiveWidth = isForcedLandscape ? viewportDims.h : viewportDims.w;
+  const effectiveHeight = isForcedLandscape ? viewportDims.w : viewportDims.h;
+  const containerWidth =
+    viewportDims.containerW > 0 ? viewportDims.containerW : effectiveWidth - 12;
+
+  const isDesktop =
+    !isMobileLandscape && effectiveWidth >= 900 && effectiveHeight > 540;
+  const cardWidth = isDesktop
+    ? 84
+    : isMobileLandscape
+      ? effectiveHeight <= 384
+        ? 66
+        : 72
+      : effectiveWidth <= 400
+        ? 64
+        : 68;
+  const availWidth = isDesktop
+    ? Math.min(containerWidth - 16, 1020)
+    : isMobileLandscape
+      ? Math.min(containerWidth - 16, 860)
+      : Math.min(containerWidth - 8, 460);
 
   const rows = [orderedHand];
 
   const computeMarginLeft = (rowLen: number, idx: number) => {
     if (idx === 0) return 0;
-    const maxStep = isDesktop ? 44 : 29;
+    const maxStep = isDesktop ? 52 : isMobileLandscape ? 46 : 34;
+    const minStep = isDesktop ? 28 : isMobileLandscape ? 24 : 18;
     const needed =
       rowLen > 1 ? Math.floor((availWidth - cardWidth) / (rowLen - 1)) : maxStep;
-    const step = Math.max(16, Math.min(maxStep, needed));
+    const step = Math.max(minStep, Math.min(maxStep, needed));
     return -(cardWidth - step);
   };
 
@@ -430,6 +481,7 @@ export function HandFan({
 
   return (
     <div
+      ref={wrapRef}
       className={`hand-fan-wrap ${reorderMode ? 'reorder-active' : ''}`}
       onPointerMove={handlePointerMove}
     >

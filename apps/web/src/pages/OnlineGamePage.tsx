@@ -37,6 +37,9 @@ export type OnlineEntryIntent =
 interface OnlineGamePageProps {
   intent: OnlineEntryIntent;
   settings: UserSettings;
+  isMobileLandscape: boolean;
+  isForcedLandscape: boolean;
+  onToggleLandscape: () => void;
   onChangeSortPreset: (preset: HandSortPreset) => void;
   onCycleTheme: () => void;
   onChangeBgm: (patch: {
@@ -53,6 +56,9 @@ interface OnlineGamePageProps {
 export function OnlineGamePage({
   intent,
   settings,
+  isMobileLandscape,
+  isForcedLandscape,
+  onToggleLandscape,
   onChangeSortPreset,
   onCycleTheme,
   onChangeBgm,
@@ -461,6 +467,9 @@ export function OnlineGamePage({
         obs={obs}
         seatMetas={seatMetas}
         isOfflineMode={false}
+        isMobileLandscape={isMobileLandscape}
+        isForcedLandscape={isForcedLandscape}
+        onToggleLandscape={onToggleLandscape}
         animationsEnabled={settings.animationsEnabled}
         sortPreset={settings.defaultSort}
         onChangeSortPreset={onChangeSortPreset}

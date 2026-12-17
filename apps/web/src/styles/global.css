@@ -47,6 +47,18 @@ button:disabled {
   flex-direction: column;
   background: var(--bg-canvas);
   position: relative;
+  overflow: hidden;
+}
+
+.app-shell.app-landscape-forced {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 100dvh;
+  height: 100dvw;
+  transform: translate(-50%, -50%) rotate(90deg);
+  transform-origin: center center;
+  overflow: hidden;
 }
 
 .scroll-screen {
@@ -174,7 +186,7 @@ button:disabled {
 .modal-card {
   width: 100%;
   max-width: 560px;
-  max-height: 88dvh;
+  max-height: 88%;
   overflow-y: auto;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
@@ -197,7 +209,7 @@ button:disabled {
   font-weight: 600;
   box-shadow: var(--shadow-modal);
   z-index: 100;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100% - 32px);
   text-align: center;
 }
 

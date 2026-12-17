@@ -24,6 +24,9 @@ import {
 interface OfflineGamePageProps {
   settings: UserSettings;
   nickname: string;
+  isMobileLandscape: boolean;
+  isForcedLandscape: boolean;
+  onToggleLandscape: () => void;
   onChangeSortPreset: (preset: HandSortPreset) => void;
   onCycleTheme: () => void;
   onChangeBgm: (patch: {
@@ -40,6 +43,9 @@ interface OfflineGamePageProps {
 export function OfflineGamePage({
   settings,
   nickname,
+  isMobileLandscape,
+  isForcedLandscape,
+  onToggleLandscape,
   onChangeSortPreset,
   onCycleTheme,
   onChangeBgm,
@@ -267,6 +273,9 @@ export function OfflineGamePage({
         obs={obs}
         seatMetas={seatMetas}
         isOfflineMode={true}
+        isMobileLandscape={isMobileLandscape}
+        isForcedLandscape={isForcedLandscape}
+        onToggleLandscape={onToggleLandscape}
         animationsEnabled={settings.animationsEnabled}
         sortPreset={settings.defaultSort}
         onChangeSortPreset={onChangeSortPreset}

@@ -23,6 +23,7 @@ import {
   Palette,
   RefreshCw,
   RotateCcw,
+  RotateCw,
   Settings,
   SkipForward,
   Swords,
@@ -62,6 +63,9 @@ interface GameTableProps {
   obs: PlayerObservation;
   seatMetas: [SeatMetaDisplay, SeatMetaDisplay, SeatMetaDisplay, SeatMetaDisplay];
   isOfflineMode: boolean;
+  isMobileLandscape?: boolean;
+  isForcedLandscape?: boolean;
+  onToggleLandscape?: () => void;
   animationsEnabled: boolean;
   sortPreset: HandSortPreset;
   onChangeSortPreset: (preset: HandSortPreset) => void;
@@ -134,6 +138,9 @@ export function GameTable({
   obs,
   seatMetas,
   isOfflineMode,
+  isMobileLandscape = false,
+  isForcedLandscape = false,
+  onToggleLandscape,
   animationsEnabled,
   sortPreset,
   onChangeSortPreset,
@@ -661,7 +668,7 @@ export function GameTable({
 
   return (
     <div
-      className={`table-root ${shakeClass ?? ''}`}
+      className={`table-root ${isMobileLandscape ? 'is-landscape-mobile' : ''} ${shakeClass ?? ''}`}
       data-theme={theme}
     >
       <div className="theme-layer" />
@@ -722,6 +729,18 @@ export function GameTable({
         </div>
 
         <div className="table-topbar-right">
+          {onToggleLandscape && (
+            <button
+              className={`btn btn-sm topbar-compact-btn ${isMobileLandscape ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={onToggleLandscape}
+              title={isMobileLandscape ? '退出横屏' : '切换横屏模式'}
+            >
+              <RotateCw size={14} />
+              <span className="topbar-landscape-text">
+                {isMobileLandscape ? '竖屏' : '横屏'}
+              </span>
+            </button>
+          )}
           <button
             className={`btn btn-sm topbar-compact-btn ${showMusicMenu ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => setShowMusicMenu((v) => !v)}
@@ -774,72 +793,75 @@ export function GameTable({
 
         <section className="table-center">
           <div className="table-oval">
-            <div
-              className="table-score-strip"
-              onClick={() => setShowScoreTracker(true)}
-              title="点击查看 5/10/K 分牌与各家收分详情"
-              role="button"
-            >
-              <span
-                style={{
-                  fontSize: 10,
-                  fontWeight: 700,
-                  color: 'var(--accent-amber-bright)',
-                  whiteSpace: 'nowrap',
-                }}
+            <div className="table-oval-header">
+              <div
+                className="table-score-strip"
+                onClick={() => setShowScoreTracker(true)}
+                title="点击查看 5/10/K 分牌与各家收分详情"
+                role="button"
               >
-                已出分牌 {appearedPoints}/100
-              </span>
-              {SCORE_SUIT_MATRIX.map((suit) => (
-                <span key={suit.key} className="score-suit-group">
-                  <span
-                    className={
-                      suit.isRed
-                        ? 'score-suit-card red appeared'
-                        : 'score-suit-card black appeared'
-                    }
-                    style={{ background: 'none', boxShadow: 'none' }}
-                  >
-                    {suit.sym}
-                  </span>
-                  {(['5', '10', 'K'] as const).map((rank) => {
-                    const seen = appearedScoreIds.has(`${suit.pfx}${rank}`);
-                    return (
-                      <span
-                        key={rank}
-                        className={`score-suit-card ${suit.isRed ? 'red' : 'black'} ${seen ? 'appeared' : ''}`}
-                      >
-                        {rank}
-                      </span>
-                    );
-                  })}
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    color: 'var(--accent-amber-bright)',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  已出分牌 {appearedPoints}/100
                 </span>
-              ))}
-              <span
+                {SCORE_SUIT_MATRIX.map((suit) => (
+                  <span key={suit.key} className="score-suit-group">
+                    <span
+                      className={
+                        suit.isRed
+                          ? 'score-suit-card red appeared'
+                          : 'score-suit-card black appeared'
+                      }
+                      style={{ background: 'none', boxShadow: 'none' }}
+                    >
+                      {suit.sym}
+                    </span>
+                    {(['5', '10', 'K'] as const).map((rank) => {
+                      const seen = appearedScoreIds.has(`${suit.pfx}${rank}`);
+                      return (
+                        <span
+                          key={rank}
+                          className={`score-suit-card ${suit.isRed ? 'red' : 'black'} ${seen ? 'appeared' : ''}`}
+                        >
+                          {rank}
+                        </span>
+                      );
+                    })}
+                  </span>
+                ))}
+                <span
+                  style={{
+                    fontSize: 10,
+                    color: 'var(--text-secondary)',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  明细 ›
+                </span>
+              </div>
+
+              <div
+                className="table-trick-meta"
                 style={{
-                  fontSize: 10,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 11,
                   color: 'var(--text-secondary)',
-                  whiteSpace: 'nowrap',
                 }}
               >
-                明细 ›
-              </span>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                fontSize: 11,
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <span>第 {displayedTrick.trickNumber} 轮</span>
-              <span>·</span>
-              <span style={{ color: 'var(--accent-amber-bright)', fontWeight: 700 }}>
-                桌面待收 {displayedTrick.tablePoints} 分
-              </span>
+                <span>第 {displayedTrick.trickNumber} 轮</span>
+                <span>·</span>
+                <span style={{ color: 'var(--accent-amber-bright)', fontWeight: 700 }}>
+                  桌面待收 {displayedTrick.tablePoints} 分
+                </span>
+              </div>
             </div>
 
             {obs.phase === 'DECLARATION' ? (
@@ -937,107 +959,109 @@ export function GameTable({
         </section>
 
         <section className="seat-bottom">
-          <div className="self-status-strip">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <PlayerAvatar seat={selfSeat} isAi={false} size={24} />
-              <span style={{ fontWeight: 700 }}>{seatMetas[selfSeat].nickname}</span>
-              <span className="pill" style={{ padding: '2px 7px', fontSize: 11 }}>
-                {obs.viewerHand.length} 张
-              </span>
-              <button
-                type="button"
-                className="pill pill-amber"
-                style={{ padding: '2px 7px', fontSize: 11, cursor: 'pointer' }}
-                onClick={() => setShowScoreTracker(true)}
-                title="点击查看全桌各家得分明细"
-              >
-                已抓 {obs.players[selfSeat].capturedPoints} 分
-              </button>
-              {renderMiniScoreChips(capturedScoreCardsBySeat[selfSeat])}
-              {obs.publicPlayedJokers.bigJokerBy === selfSeat && (
-                <span className="pill pill-crimson" style={{ padding: '2px 6px', fontSize: 10 }}>
-                  出过大王
-                </span>
-              )}
-              {obs.publicPlayedJokers.smallJokerBy === selfSeat && (
-                <span className="pill pill-amber" style={{ padding: '2px 6px', fontSize: 10 }}>
-                  出过小王
-                </span>
-              )}
-              {obs.viewerWasDealtDualJokers && obs.declaredSeat === null && (
+          <div className="seat-bottom-bar">
+            <div className="self-status-strip">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <PlayerAvatar seat={selfSeat} isAi={false} size={24} />
+                <span style={{ fontWeight: 700 }}>{seatMetas[selfSeat].nickname}</span>
                 <span className="pill" style={{ padding: '2px 7px', fontSize: 11 }}>
-                  双王静默中
+                  {obs.viewerHand.length} 张
                 </span>
-              )}
-              {obs.players[selfSeat].finishPlace && (
-                <span className="pill pill-emerald" style={{ padding: '2px 7px', fontSize: 11 }}>
-                  {getPlaceLabel(obs.players[selfSeat].finishPlace)}
+                <button
+                  type="button"
+                  className="pill pill-amber"
+                  style={{ padding: '2px 7px', fontSize: 11, cursor: 'pointer' }}
+                  onClick={() => setShowScoreTracker(true)}
+                  title="点击查看全桌各家得分明细"
+                >
+                  已抓 {obs.players[selfSeat].capturedPoints} 分
+                </button>
+                {renderMiniScoreChips(capturedScoreCardsBySeat[selfSeat])}
+                {obs.publicPlayedJokers.bigJokerBy === selfSeat && (
+                  <span className="pill pill-crimson" style={{ padding: '2px 6px', fontSize: 10 }}>
+                    出过大王
+                  </span>
+                )}
+                {obs.publicPlayedJokers.smallJokerBy === selfSeat && (
+                  <span className="pill pill-amber" style={{ padding: '2px 6px', fontSize: 10 }}>
+                    出过小王
+                  </span>
+                )}
+                {obs.viewerWasDealtDualJokers && obs.declaredSeat === null && (
+                  <span className="pill" style={{ padding: '2px 7px', fontSize: 11 }}>
+                    双王静默中
+                  </span>
+                )}
+                {obs.players[selfSeat].finishPlace && (
+                  <span className="pill pill-emerald" style={{ padding: '2px 7px', fontSize: 11 }}>
+                    {getPlaceLabel(obs.players[selfSeat].finishPlace)}
+                  </span>
+                )}
+              </div>
+
+              {isMyPlayTurn && (
+                <span className="pill pill-amber turn-badge-pill" style={{ padding: '2px 8px', fontSize: 11 }}>
+                  轮到你出牌
                 </span>
               )}
             </div>
 
-            {isMyPlayTurn && (
-              <span className="pill pill-amber" style={{ padding: '2px 8px', fontSize: 11 }}>
-                轮到你出牌
-              </span>
+            {errorTip && (
+              <div style={{ textAlign: 'center', fontSize: 12, color: '#f79797' }}>
+                {errorTip}
+              </div>
+            )}
+
+            {isMyDeclareTurn ? (
+              <div className="action-bar">
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => onDeclare(false)}
+                >
+                  不宣（隐藏身份）
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => onDeclare(true)}
+                >
+                  <Swords size={15} />
+                  主动宣战 1打3（你先出牌 · 净胜×2）
+                </button>
+              </div>
+            ) : (
+              <div className="action-bar">
+                <button
+                  className="btn btn-secondary"
+                  disabled={!isMyPlayTurn || obs.currentTrick.winningCombo === null}
+                  onClick={onPass}
+                >
+                  不要
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  disabled={!isMyPlayTurn}
+                  onClick={handleHint}
+                >
+                  提示
+                </button>
+                <button
+                  className="btn btn-ghost"
+                  disabled={selectedIds.size === 0}
+                  onClick={() => setSelectedIds(new Set())}
+                  title="取消选牌"
+                >
+                  <RotateCcw size={15} />
+                </button>
+                <button
+                  className="btn btn-primary"
+                  disabled={!isMyPlayTurn || !selectedComboValid}
+                  onClick={handleSubmitPlay}
+                >
+                  出牌
+                </button>
+              </div>
             )}
           </div>
-
-          {errorTip && (
-            <div style={{ textAlign: 'center', fontSize: 12, color: '#f79797' }}>
-              {errorTip}
-            </div>
-          )}
-
-          {isMyDeclareTurn ? (
-            <div className="action-bar">
-              <button
-                className="btn btn-secondary"
-                onClick={() => onDeclare(false)}
-              >
-                不宣（隐藏身份）
-              </button>
-              <button
-                className="btn btn-primary"
-                onClick={() => onDeclare(true)}
-              >
-                <Swords size={15} />
-                主动宣战 1打3（你先出牌 · 净胜×2）
-              </button>
-            </div>
-          ) : (
-            <div className="action-bar">
-              <button
-                className="btn btn-secondary"
-                disabled={!isMyPlayTurn || obs.currentTrick.winningCombo === null}
-                onClick={onPass}
-              >
-                不要
-              </button>
-              <button
-                className="btn btn-secondary"
-                disabled={!isMyPlayTurn}
-                onClick={handleHint}
-              >
-                提示
-              </button>
-              <button
-                className="btn btn-ghost"
-                disabled={selectedIds.size === 0}
-                onClick={() => setSelectedIds(new Set())}
-                title="取消选牌"
-              >
-                <RotateCcw size={15} />
-              </button>
-              <button
-                className="btn btn-primary"
-                disabled={!isMyPlayTurn || !selectedComboValid}
-                onClick={handleSubmitPlay}
-              >
-                出牌
-              </button>
-            </div>
-          )}
 
           <HandFan
             roundId={obs.roundId}
@@ -1050,6 +1074,8 @@ export function GameTable({
             canPlayFourTwosBomb={obs.viewerCanPlayFourTwosBomb}
             mustIncludeSpade3={obs.mustIncludeSpade3}
             enableSplit50KHint={isOfflineMode}
+            isMobileLandscape={isMobileLandscape}
+            isForcedLandscape={isForcedLandscape}
             config={obs.config}
           />
         </section>
@@ -1085,7 +1111,7 @@ export function GameTable({
               position: 'fixed',
               top: 'calc(54px + var(--safe-top))',
               right: 'calc(10px + var(--safe-right))',
-              width: 'min(320px, calc(100vw - 20px))',
+              width: 'min(320px, calc(100% - 20px))',
               background: 'rgba(14, 19, 29, 0.97)',
               borderColor: 'var(--border-amber)',
               display: 'grid',
