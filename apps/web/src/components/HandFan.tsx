@@ -293,8 +293,21 @@ export function HandFan({
     if (mustIncludeSpade3 && !selectedCards.some((c) => c.id === 'S3')) {
       return { valid: false, label: '首手出牌必须包含黑桃3 (♠3)' };
     }
-    const combo = evaluateCombo(selectedCards, config);
+    const isLastPlay = selectedCards.length === hand.length;
+    const combo = evaluateCombo(selectedCards, config, { isLastPlay });
     if (!combo) {
+      if (
+        config.allowBareTripleOnLastPlay &&
+        selectedCards.length === 3 &&
+        hand.length > 3 &&
+        selectedCards[0].rankValue <= 14 &&
+        selectedCards.every((c) => c.rankValue === selectedCards[0].rankValue)
+      ) {
+        return {
+          valid: false,
+          label: '三张仅最后一手可不带牌单走',
+        };
+      }
       return {
         valid: false,
         label: `已选 ${selectedCards.length} 张 · 非合法牌型`,

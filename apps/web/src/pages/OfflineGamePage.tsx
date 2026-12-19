@@ -169,6 +169,12 @@ export function OfflineGamePage({
           const seat = prev.declarationOrder[prev.declarationIndex];
           if (seat === viewerSeat) return prev;
           const obs = GameEngine.getObservation(prev, seat);
+          if (AIEngine.shouldDeclareQueenHighRedeal(obs, settings.aiLevel)) {
+            onToast(
+              `${seatMetas[seat].nickname} 触发「Q大不打牌」（无K/A/2/大小王且无炸弹），本局和牌重发`,
+            );
+            return GameEngine.redealForQueenHigh(prev, seat);
+          }
           const declare = AIEngine.decideDeclaration(obs, settings.aiLevel);
           return GameEngine.submitDeclaration(prev, seat, declare);
         }
@@ -237,6 +243,17 @@ export function OfflineGamePage({
     onToast('已重新发牌');
   };
 
+  const handleQueenHighRedeal = () => {
+    try {
+      setTrickHold(null);
+      setShowReplay(false);
+      setGameState((prev) => GameEngine.redealForQueenHigh(prev, viewerSeat));
+      onToast('你触发「Q大不打牌」，本局和牌重发');
+    } catch (e) {
+      onToast((e as Error).message);
+    }
+  };
+
   const handleSurrender = () => {
     try {
       setTrickHold(null);
@@ -288,6 +305,7 @@ export function OfflineGamePage({
         trickHoldSnapshot={trickHold}
         canDirectRedeal={true}
         onRedeal={handleRedeal}
+        onQueenHighRedeal={handleQueenHighRedeal}
         onSurrender={handleSurrender}
         onDeclare={handleDeclare}
         onPlay={handlePlay}

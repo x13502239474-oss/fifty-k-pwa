@@ -79,16 +79,18 @@ export interface LocalCareerStats {
 }
 
 const KEYS = {
-  SETTINGS: 'fiftyk_settings_v2',
+  SETTINGS: 'fiftyk_settings_v3',
   PROFILE: 'fiftyk_profile_v1',
   MATCHES: 'fiftyk_offline_matches_v1',
 };
 
 export function loadSettings(): UserSettings {
   try {
-    const raw =
-      localStorage.getItem(KEYS.SETTINGS) ??
+    const rawV3 = localStorage.getItem(KEYS.SETTINGS);
+    const rawLegacy =
+      localStorage.getItem('fiftyk_settings_v2') ??
       localStorage.getItem('fiftyk_settings_v1');
+    const raw = rawV3 ?? rawLegacy;
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<
         Omit<UserSettings, 'defaultSort'>
@@ -106,6 +108,16 @@ export function loadSettings(): UserSettings {
       const bgmTrack: BgmTrack = isValidBgmTrack(parsed.bgmTrack)
         ? parsed.bgmTrack
         : 'playlist';
+      const mergedRuleConfig = {
+        ...DEFAULT_RULE_CONFIG,
+        ...(parsed.ruleConfig ?? {}),
+        ...(!rawV3
+          ? {
+              allowBareTripleOnLastPlay: true,
+              allowQueenHighRedeal: true,
+            }
+          : {}),
+      };
       return {
         soundEnabled: parsed.soundEnabled ?? true,
         voiceEnabled: parsed.voiceEnabled ?? true,
@@ -123,10 +135,7 @@ export function loadSettings(): UserSettings {
         aiPaceMs: parsed.aiPaceMs ?? 1200,
         theme: parsed.theme ?? 'starry',
         serverUrl: parsed.serverUrl ?? '',
-        ruleConfig: {
-          ...DEFAULT_RULE_CONFIG,
-          ...(parsed.ruleConfig ?? {}),
-        },
+        ruleConfig: mergedRuleConfig,
       };
     }
   } catch {

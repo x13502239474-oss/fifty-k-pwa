@@ -234,6 +234,14 @@ describe('Authoritative Multiplayer Server (Spec 17.5)', () => {
     }
 
     // Authoritative rejection: out-of-turn play & forged card
+    const ineligibleQH = await emitAck<{ ok: boolean; code: string }>(
+      clients[0].socket,
+      'game:queen_high_redeal',
+      { roomCode: code },
+    );
+    expect(ineligibleQH.ok).toBe(false);
+    expect(ineligibleQH.code).toBe('NOT_ELIGIBLE_QUEEN_HIGH');
+
     const activeTurn = clients[0].lastObs!.currentTrick.currentTurn;
     const wrongSeat = (activeTurn + 1) % 4;
     const oot = await emitAck<{ ok: boolean; code: string }>(

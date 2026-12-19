@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   canBeat,
+  canSeatDeclareQueenHighRedeal,
+  createRound,
   DEFAULT_RULE_CONFIG,
   evaluateCombo,
   findAllLegalMoves,
+  getObservation,
+  isQueenHighDrawHand,
   parseCardId,
+  redealForQueenHigh,
+  submitDeclaration,
+  submitPass,
+  submitPlay,
+  validatePlay,
 } from '../src/index.js';
 
 const cards = (...ids: string[]) => ids.map(parseCardId);
@@ -280,5 +289,208 @@ describe('HandEvaluator & BombEngine', () => {
     const ap2sLead = legalLeads.find((m) => m.type === 'AIRPLANE_TWO_SINGLES');
     expect(ap2sLead).toBeDefined();
     expect(ap2sLead!.cards.some((c) => c.id === 'S3')).toBe(true);
+  });
+
+  it('allows bare TRIPLE strictly on last play (never 222, never mid-hand)', () => {
+    // Mid-hand bare triple strictly rejected
+    expect(evaluateCombo(cards('S4', 'H4', 'C4'))).toBeNull();
+    expect(
+      evaluateCombo(cards('S4', 'H4', 'C4'), {
+        ...DEFAULT_RULE_CONFIG,
+        allowBareTripleOnLastPlay: false,
+      }, { isLastPlay: true }),
+    ).toBeNull();
+
+    // Last-play bare triple allowed (3..A)
+    const triple4 = evaluateCombo(cards('S4', 'H4', 'C4'), DEFAULT_RULE_CONFIG, {
+      isLastPlay: true,
+    })!;
+    expect(triple4.type).toBe('TRIPLE');
+    expect(triple4.mainRank).toBe(4);
+    expect(triple4.length).toBe(1);
+
+    const triple5 = evaluateCombo(cards('S5', 'H5', 'C5'), DEFAULT_RULE_CONFIG, {
+      isLastPlay: true,
+    })!;
+    const tps5 = evaluateCombo(cards('S5', 'H5', 'C5', 'D3'))!;
+    const tpp5 = evaluateCombo(cards('S5', 'H5', 'C5', 'S3', 'H3'))!;
+    const t2s5 = evaluateCombo(cards('S5', 'H5', 'C5', 'D3', 'S7'))!;
+    const fake50K = evaluateCombo(cards('S5', 'H10', 'CK'))!;
+
+    // Strict isolation + hierarchy
+    expect(canBeat(triple5, triple4)).toBe(true);
+    expect(canBeat(triple4, triple5)).toBe(false);
+    expect(canBeat(triple5, tps5)).toBe(false);
+    expect(canBeat(tps5, triple4)).toBe(false);
+    expect(canBeat(triple5, tpp5)).toBe(false);
+    expect(canBeat(triple5, t2s5)).toBe(false);
+    expect(canBeat(fake50K, triple4)).toBe(true);
+
+    // Three 2s strictly forbidden even on last play
+    expect(
+      evaluateCombo(cards('S2', 'H2', 'C2'), DEFAULT_RULE_CONFIG, {
+        isLastPlay: true,
+      }),
+    ).toBeNull();
+
+    // Legal move generation returns TRIPLE ONLY when hand has 3 cards
+    const midHandMoves = findAllLegalMoves(cards('S4', 'H4', 'C4', 'D9'), null, {
+      canPlayFourTwosBomb: false,
+    });
+    expect(midHandMoves.some((m) => m.type === 'TRIPLE')).toBe(false);
+
+    const lastHandMoves = findAllLegalMoves(cards('S4', 'H4', 'C4'), null, {
+      canPlayFourTwosBomb: false,
+    });
+    expect(lastHandMoves.some((m) => m.type === 'TRIPLE')).toBe(true);
+
+    // Full GameEngine validation: rejected with 4+ cards, allowed when last 3 cards
+    const buildDeck = (
+      h0: string[],
+      h1: string[],
+      h2: string[],
+      h3: string[],
+    ) => {
+      const used = new Set([...h0, ...h1, ...h2, ...h3]);
+      const suits = ['S', 'H', 'C', 'D'];
+      const ranks = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
+      const pool: string[] = [];
+      for (const s of suits) for (const r of ranks) pool.push(`${s}${r}`);
+      pool.push('JOKER_S', 'JOKER_B');
+      const rem = pool.filter((id) => !used.has(id));
+      const full: string[][] = [[...h0], [...h1], [...h2], [...h3]];
+      const targets = [14, 14, 13, 13];
+      for (let i = 0; i < 4; i++) {
+        while (full[i].length < targets[i]) full[i].push(rem.pop()!);
+      }
+      const deck: ReturnType<typeof parseCardId>[] = [];
+      for (let round = 0; round < 14; round++) {
+        for (let seat = 0; seat < 4; seat++) {
+          if (round < full[seat].length) deck.push(parseCardId(full[seat][round]));
+        }
+      }
+      return deck;
+    };
+
+    let state = createRound({
+      dealStarter: 0,
+      customDeck: buildDeck(
+        ['S3', 'S4', 'H4', 'C4'],
+        ['S5', 'H5', 'C5', 'D5'],
+        ['JOKER_B'],
+        ['JOKER_S'],
+      ),
+    });
+    state = submitDeclaration(state, 0, true);
+    state = {
+      ...state,
+      hands: [
+        cards('S4', 'H4', 'C4', 'D7'),
+        state.hands[1],
+        state.hands[2],
+        state.hands[3],
+      ],
+    };
+    expect(validatePlay(state, 0, ['S4', 'H4', 'C4']).ok).toBe(false);
+
+    // Strip to final 3 cards -> allowed and finishes seat 0 cleanly!
+    state = {
+      ...state,
+      hands: [cards('S4', 'H4', 'C4'), state.hands[1], state.hands[2], state.hands[3]],
+    };
+    expect(validatePlay(state, 0, ['S4', 'H4', 'C4']).ok).toBe(true);
+    state = submitPlay(state, 0, ['S4', 'H4', 'C4']);
+    expect(state.finishOrder).toContain(0);
+    expect(state.hands[0]).toHaveLength(0);
+  });
+
+  it('supports Q大不打牌 (single Q, pair QQ, triple QQQ, excluding QQQQ/bombs/K+)', () => {
+    // Qualifying hands
+    expect(
+      isQueenHighDrawHand(
+        cards('SQ', 'SJ', 'HJ', 'S10', 'S9', 'H9', 'S8', 'S7', 'H7', 'S6', 'S5', 'S4', 'S3'),
+      ),
+    ).toBe(true);
+    expect(
+      isQueenHighDrawHand(
+        cards('SQ', 'HQ', 'SJ', 'S10', 'S9', 'H9', 'S8', 'S7', 'H7', 'S6', 'S5', 'S4', 'S3'),
+      ),
+    ).toBe(true);
+    expect(
+      isQueenHighDrawHand(
+        cards('SQ', 'HQ', 'CQ', 'SJ', 'S10', 'S9', 'H9', 'S8', 'S7', 'S6', 'S5', 'S4', 'S3'),
+      ),
+    ).toBe(true);
+    expect(
+      isQueenHighDrawHand(
+        cards('SJ', 'HJ', 'S10', 'H10', 'S9', 'H9', 'S8', 'S7', 'S6', 'S5', 'S4', 'S3', 'D3'),
+      ),
+    ).toBe(true);
+
+    // Disqualified hands: four Qs, any 4-bomb, or any K/A/2/Joker
+    expect(
+      isQueenHighDrawHand(cards('SQ', 'HQ', 'CQ', 'DQ', 'S3', 'S4', 'S5')),
+    ).toBe(false);
+    expect(
+      isQueenHighDrawHand(cards('SQ', 'S7', 'H7', 'C7', 'D7', 'S3', 'S4')),
+    ).toBe(false);
+    expect(isQueenHighDrawHand(cards('SQ', 'SK', 'S3'))).toBe(false);
+    expect(isQueenHighDrawHand(cards('SQ', 'SA', 'S3'))).toBe(false);
+    expect(isQueenHighDrawHand(cards('SQ', 'S2', 'S3'))).toBe(false);
+    expect(isQueenHighDrawHand(cards('SQ', 'JOKER_S', 'S3'))).toBe(false);
+    expect(isQueenHighDrawHand(cards('SQ', 'JOKER_B', 'S3'))).toBe(false);
+
+    // Build a full valid 54-card deck where seat 1 has Q-high max and no bombs (14 cards)
+    const seat1QHigh = [
+      'SQ', 'HQ', 'CQ',
+      'SJ', 'HJ',
+      'S10', 'H10',
+      'S9', 'H9',
+      'S8', 'H8',
+      'S7', 'S6',
+    ];
+    const used = new Set(seat1QHigh);
+    const suits = ['S', 'H', 'C', 'D'];
+    const ranks = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
+    const pool: string[] = [];
+    for (const s of suits) for (const r of ranks) pool.push(`${s}${r}`);
+    pool.push('JOKER_S', 'JOKER_B');
+    const rem = pool.filter((id) => !used.has(id));
+    // dealHands deals 14/14/13/13 clockwise starting from dealStarter = 2
+    const dealStarter = 2;
+    const handsById: string[][] = [[], [...seat1QHigh], [], []];
+    const targets = [13, 13, 14, 14];
+    for (let s = 0; s < 4; s++) {
+      while (handsById[s].length < targets[s]) handsById[s].push(rem.pop()!);
+    }
+    const deck: ReturnType<typeof parseCardId>[] = [];
+    for (let r = 0; r < 14; r++) {
+      for (let offset = 0; offset < 4; offset++) {
+        const seat = (dealStarter + offset) % 4;
+        if (r < handsById[seat].length) deck.push(parseCardId(handsById[seat][r]));
+      }
+    }
+
+    let st = createRound({ roundNumber: 3, dealStarter, customDeck: deck });
+    expect(canSeatDeclareQueenHighRedeal(st, 1)).toBe(true);
+    expect(getObservation(st, 1).viewerCanDeclareQueenHighRedeal).toBe(true);
+    expect(canSeatDeclareQueenHighRedeal(st, 0)).toBe(false);
+
+    // Still allowed after someone else declares 1v3 as long as no card has been played
+    const declSeat = st.declarationOrder[st.declarationIndex];
+    st = submitDeclaration(st, declSeat, true);
+    expect(canSeatDeclareQueenHighRedeal(st, 1)).toBe(true);
+
+    // Redeal preserves roundNumber & dealStarter and resets to DECLARATION
+    const redealt = redealForQueenHigh(st, 1);
+    expect(redealt.phase).toBe('DECLARATION');
+    expect(redealt.roundNumber).toBe(3);
+    expect(redealt.dealStarter).toBe(2);
+    expect(redealt.roundId).not.toBe(st.roundId);
+
+    // Once the first card is played, Q-high redeal window closes
+    const afterPlay = submitPlay(st, declSeat, [st.hands[declSeat][0].id]);
+    expect(canSeatDeclareQueenHighRedeal(afterPlay, 1)).toBe(false);
+    expect(() => redealForQueenHigh(afterPlay, 1)).toThrow(/NOT_ELIGIBLE_QUEEN_HIGH/);
   });
 });

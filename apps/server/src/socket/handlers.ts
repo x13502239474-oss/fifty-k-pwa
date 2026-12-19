@@ -299,6 +299,19 @@ export function registerSocketHandlers(
       },
     );
 
+    socket.on(
+      'game:queen_high_redeal',
+      (payload: { roomCode?: string }, ack?: AckFn) => {
+        const code = payload?.roomCode ?? data.roomCode;
+        if (!code || !data.playerId) {
+          replyAck(ack, { ok: false, code: 'UNAUTHORIZED', reason: '未在房间内' });
+          return;
+        }
+        const res = roomManager.declareQueenHighRedeal(code, data.playerId);
+        replyAck(ack, res);
+      },
+    );
+
     socket.on('disconnect', () => {
       roomManager.handleDisconnect(socket.id);
     });

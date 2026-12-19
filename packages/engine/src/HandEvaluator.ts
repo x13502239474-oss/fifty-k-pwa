@@ -115,9 +115,14 @@ function findAirplaneRun(
   return bestMaxRank;
 }
 
+export interface EvaluateComboOptions {
+  isLastPlay?: boolean;
+}
+
 export function evaluateCombo(
   cards: readonly Card[],
   config: RuleConfig = DEFAULT_RULE_CONFIG,
+  options?: EvaluateComboOptions,
 ): Combo | null {
   const n = cards.length;
   if (n === 0) return null;
@@ -155,7 +160,15 @@ export function evaluateCombo(
         ? makeCombo('REAL_50K', cards, 13, 3, fiftyK.suitOrder)
         : makeCombo('FAKE_50K', cards, 13, 3);
     }
-    // Bare triples are strictly prohibited
+    // Bare triple is allowed strictly as a player's final play (3..A only, never 222)
+    if (
+      config.allowBareTripleOnLastPlay &&
+      options?.isLastPlay &&
+      byRank.size === 1 &&
+      cards[0].rankValue <= 14
+    ) {
+      return makeCombo('TRIPLE', cards, cards[0].rankValue, 1);
+    }
     return null;
   }
 
@@ -449,6 +462,14 @@ export function findAllLegalMoves(
           pushIfBeats(evaluateCombo(cards, config));
         }
       }
+    }
+  }
+
+  // 3b. TRIPLE (last play only)
+  if (config.allowBareTripleOnLastPlay && hand.length === 3 && wantType('TRIPLE')) {
+    const bareTriple = evaluateCombo(hand, config, { isLastPlay: true });
+    if (bareTriple && bareTriple.type === 'TRIPLE') {
+      pushIfBeats(bareTriple);
     }
   }
 

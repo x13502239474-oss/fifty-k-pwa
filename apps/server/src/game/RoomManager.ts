@@ -345,6 +345,45 @@ export class RoomManager {
     return { ok: true };
   }
 
+  declareQueenHighRedeal(
+    roomCode: string,
+    playerId: string,
+  ): { ok: true } | { ok: false; code: string; reason: string } {
+    const ctx = this.rooms.get(roomCode.toUpperCase());
+    if (!ctx || !ctx.gameState) {
+      return { ok: false, code: 'NO_ACTIVE_GAME', reason: '当前没有进行中的对局' };
+    }
+    const seat = this.findPlayerSeat(ctx, playerId);
+    if (seat === null) {
+      return { ok: false, code: 'NOT_IN_ROOM', reason: '你不在当前房间座位中' };
+    }
+    if (!GameEngine.canSeatDeclareQueenHighRedeal(ctx.gameState, seat)) {
+      return {
+        ok: false,
+        code: 'NOT_ELIGIBLE_QUEEN_HIGH',
+        reason: '当前手牌不符合「Q大不打牌」和牌重发条件（需无K/A/2/大小王且无炸弹，且首张牌尚未打出）',
+      };
+    }
+
+    this.clearTurnTimers(ctx);
+    const proofHand = ctx.gameState.initialHands[seat].map((c) => ({ ...c }));
+    const nickname = ctx.room.seats[seat].nickname;
+    ctx.gameState = GameEngine.redealForQueenHigh(ctx.gameState, seat, {
+      rng: cryptoRng,
+    });
+    ctx.actionSeq++;
+
+    this.broadcastAllGameStates(ctx);
+    this.io.to(ctx.room.roomCode).emit('room:queen_high_redeal', {
+      seat,
+      nickname,
+      hand: proofHand,
+      roundNumber: ctx.room.roundNumber,
+    });
+    this.scheduleNextTurnIfNeeded(ctx);
+    return { ok: true };
+  }
+
   submitDeclaration(
     roomCode: string,
     playerId: string,
@@ -523,6 +562,23 @@ export class RoomManager {
 
     if (gs.phase === 'DECLARATION') {
       if (gs.declarationOrder[gs.declarationIndex] !== expectedSeat) return;
+      if (AIEngine.shouldDeclareQueenHighRedeal(obs, aiLevel, cryptoRng)) {
+        const proofHand = gs.initialHands[expectedSeat].map((c) => ({ ...c }));
+        const nickname = ctx.room.seats[expectedSeat].nickname;
+        ctx.gameState = GameEngine.redealForQueenHigh(gs, expectedSeat, {
+          rng: cryptoRng,
+        });
+        ctx.actionSeq++;
+        this.broadcastAllGameStates(ctx);
+        this.io.to(ctx.room.roomCode).emit('room:queen_high_redeal', {
+          seat: expectedSeat,
+          nickname,
+          hand: proofHand,
+          roundNumber: ctx.room.roundNumber,
+        });
+        this.scheduleNextTurnIfNeeded(ctx);
+        return;
+      }
       const declare = AIEngine.decideDeclaration(obs, aiLevel, cryptoRng);
       ctx.gameState = GameEngine.submitDeclaration(gs, expectedSeat, declare);
       ctx.actionSeq++;

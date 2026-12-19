@@ -83,6 +83,7 @@ interface GameTableProps {
   trickHoldSnapshot?: TrickHoldSnapshot | null;
   canDirectRedeal: boolean;
   onRedeal: () => void;
+  onQueenHighRedeal?: () => void;
   onSurrender: () => void;
   onDeclare: (declare: boolean) => void;
   onPlay: (cardIds: string[]) => void;
@@ -154,6 +155,7 @@ export function GameTable({
   trickHoldSnapshot,
   canDirectRedeal,
   onRedeal,
+  onQueenHighRedeal,
   onSurrender,
   onDeclare,
   onPlay,
@@ -352,7 +354,9 @@ export function GameTable({
     if (selectedIds.size === 0) return false;
     if (obs.mustIncludeSpade3 && !selectedIds.has('S3')) return false;
     const cards = obs.viewerHand.filter((c) => selectedIds.has(c.id));
-    const combo = evaluateCombo(cards, obs.config);
+    const combo = evaluateCombo(cards, obs.config, {
+      isLastPlay: cards.length === obs.viewerHand.length,
+    });
     if (!combo) return false;
     if (combo.type === 'BOMB_2222' && !obs.viewerCanPlayFourTwosBomb) return false;
     if (
@@ -1014,6 +1018,16 @@ export function GameTable({
 
             {isMyDeclareTurn ? (
               <div className="action-bar">
+                {obs.viewerCanDeclareQueenHighRedeal && onQueenHighRedeal && (
+                  <button
+                    className="btn btn-danger"
+                    onClick={onQueenHighRedeal}
+                    title="手牌无K/A/2/大小王且无炸弹，可单方面和牌重发"
+                  >
+                    <RefreshCw size={14} />
+                    Q大不打 · 和牌重发
+                  </button>
+                )}
                 <button
                   className="btn btn-secondary"
                   onClick={() => onDeclare(false)}
@@ -1030,6 +1044,16 @@ export function GameTable({
               </div>
             ) : (
               <div className="action-bar">
+                {obs.viewerCanDeclareQueenHighRedeal && onQueenHighRedeal && (
+                  <button
+                    className="btn btn-danger"
+                    onClick={onQueenHighRedeal}
+                    title="手牌无K/A/2/大小王且无炸弹，可单方面和牌重发"
+                  >
+                    <RefreshCw size={14} />
+                    Q大不打
+                  </button>
+                )}
                 <button
                   className="btn btn-secondary"
                   disabled={!isMyPlayTurn || obs.currentTrick.winningCombo === null}

@@ -14,6 +14,8 @@ import {
 } from './ScoreEngine.js';
 import {
   buildPlayerObservation,
+  canSeatDeclareQueenHighRedeal,
+  isQueenHighDrawHand,
   resolveTrueTeams,
 } from './TeamEngine.js';
 import {
@@ -461,6 +463,25 @@ export function submitSurrender(state: GameState, seat: SeatIndex): GameState {
   };
 }
 
+export function redealForQueenHigh(
+  state: GameState,
+  seat: SeatIndex,
+  options?: { rng?: () => number; customDeck?: readonly Card[] },
+): GameState {
+  if (!canSeatDeclareQueenHighRedeal(state, seat)) {
+    throw new Error(
+      'NOT_ELIGIBLE_QUEEN_HIGH: 当前手牌不符合「Q大不打牌」和牌重发条件',
+    );
+  }
+  return createRound({
+    roundNumber: state.roundNumber,
+    dealStarter: state.dealStarter,
+    rng: options?.rng,
+    customDeck: options?.customDeck,
+    config: state.config,
+  });
+}
+
 export function getObservation(
   state: GameState,
   viewerSeat: SeatIndex,
@@ -507,6 +528,9 @@ export const GameEngine = {
   submitPlay,
   submitPass,
   submitSurrender,
+  redealForQueenHigh,
+  canSeatDeclareQueenHighRedeal,
+  isQueenHighDrawHand,
   validatePlay,
   validatePass,
   getObservation,

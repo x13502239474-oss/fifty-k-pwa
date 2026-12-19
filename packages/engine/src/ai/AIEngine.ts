@@ -57,6 +57,7 @@ function isBossNormalCombo(combo: Combo, belief: BeliefState): boolean {
     return true;
   }
   if (
+    combo.type === 'TRIPLE' ||
     combo.type === 'TRIPLE_PLUS_SINGLE' ||
     combo.type === 'TRIPLE_PLUS_TWO_SINGLES' ||
     combo.type === 'TRIPLE_PLUS_PAIR'
@@ -105,7 +106,7 @@ function findGuaranteedWinLead(
 ): Combo | null {
   if (hand.length === 0 || depth > 4) return null;
 
-  const fullDirect = evaluateCombo(hand, obs.config);
+  const fullDirect = evaluateCombo(hand, obs.config, { isLastPlay: true });
   if (
     fullDirect &&
     (fullDirect.type !== 'BOMB_2222' || obs.viewerCanPlayFourTwosBomb)
@@ -774,8 +775,19 @@ export function decideAction(
   };
 }
 
+export function shouldDeclareQueenHighRedeal(
+  obs: PlayerObservation,
+  level: AILevel,
+  rng: () => number = Math.random,
+): boolean {
+  if (!obs.viewerCanDeclareQueenHighRedeal) return false;
+  if (level >= 2) return true;
+  return rng() < 0.6;
+}
+
 export const AIEngine = {
   decideDeclaration,
+  shouldDeclareQueenHighRedeal,
   decideAction,
   decomposeHand,
   buildBeliefState,

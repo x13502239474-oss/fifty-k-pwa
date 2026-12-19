@@ -64,12 +64,14 @@ export function validatePlay(
     };
   }
 
-  const combo = evaluateCombo(selectedCards, state.config);
+  const combo = evaluateCombo(selectedCards, state.config, {
+    isLastPlay: selectedCards.length === hand.length,
+  });
   if (!combo) {
     return {
       ok: false,
       code: 'INVALID_COMBO',
-      reason: '不符合五十K合法牌型（注意：不能出单顺子、对子2、裸三张）',
+      reason: '不符合五十K合法牌型（注意：不能出单顺子、对子2、三张2；三张仅最后一手可单走）',
     };
   }
 

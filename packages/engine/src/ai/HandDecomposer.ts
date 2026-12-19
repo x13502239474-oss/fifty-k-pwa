@@ -39,6 +39,32 @@ export function decomposeHand(
   const consecutivePairs: Combo[] = [];
   const pairs: Combo[] = [];
 
+  // Special fast path: final 3-card bare triple (when allowed as last play)
+  if (hand.length === 3 && config.allowBareTripleOnLastPlay) {
+    const bareTriple = evaluateCombo(rem, config, { isLastPlay: true });
+    if (bareTriple && bareTriple.type === 'TRIPLE') {
+      return {
+        jokerBomb: null,
+        fourTwosBomb: null,
+        bombs4: [],
+        real50Ks: [],
+        fake50Ks: [],
+        airplanes: [],
+        triples: [bareTriple],
+        consecutivePairs: [],
+        pairs: [],
+        singles: [],
+        leftoverBareTriples: 0,
+        turnCount: 1,
+        bombCount: 0,
+        fiftyKCount: 0,
+        highControlCount: bareTriple.mainRank >= 12 ? 1 : 0,
+        exposedPointCount: 0,
+        strengthScore: 97.5,
+      };
+    }
+  }
+
   // 1. Joker bomb
   const sj = rem.find((c) => c.rank === 'SJ');
   const bj = rem.find((c) => c.rank === 'BJ');

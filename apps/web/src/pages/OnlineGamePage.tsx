@@ -190,6 +190,19 @@ export function OnlineGamePage({
         },
       );
 
+      socket.on(
+        'room:queen_high_redeal',
+        (payload: { nickname: string }) => {
+          SoundEngine.playDeal();
+          setTrickHold(null);
+          setReplay(null);
+          setShowReplay(false);
+          onToast(
+            `${payload.nickname} 触发「Q大不打牌」（无K/A/2/大小王且无炸弹），本局和牌重发`,
+          );
+        },
+      );
+
       socket.on('room:dissolved', (payload: { reason?: string }) => {
         onToast(payload.reason || '房间已解散');
         onExit();
@@ -497,6 +510,15 @@ export function OnlineGamePage({
             });
             onToast('已向房主发送重发请求');
           }
+        }}
+        onQueenHighRedeal={async () => {
+          if (!socketRef.current) return;
+          const res = await emitWithAck<{ ok: boolean; reason?: string }>(
+            socketRef.current,
+            'game:queen_high_redeal',
+            { roomCode: room.roomCode },
+          );
+          if (!res.ok && res.reason) onToast(res.reason);
         }}
         onSurrender={async () => {
           if (!socketRef.current) return;

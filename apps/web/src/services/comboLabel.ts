@@ -4,6 +4,7 @@ const COMBO_NAMES: Record<ComboType, string> = {
   SINGLE: '单张',
   PAIR: '对子',
   CONSECUTIVE_PAIRS: '连对',
+  TRIPLE: '三张(尾手单走)',
   TRIPLE_PLUS_SINGLE: '三带一',
   TRIPLE_PLUS_TWO_SINGLES: '三带二(散牌)',
   TRIPLE_PLUS_PAIR: '三带一对',

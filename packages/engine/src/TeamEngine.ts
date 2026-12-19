@@ -72,6 +72,32 @@ export function canSeatPlayFourTwosBomb(state: GameState, _seat: SeatIndex): boo
   return state.declaredSeat !== null;
 }
 
+/**
+ * Q大不打牌: every card is Q or lower (no K/A/2/SJ/BJ, i.e. rankValue <= 12)
+ * AND the hand contains no 4-of-a-kind bomb (explicitly excludes QQQQ and any 3333..JJJJ).
+ */
+export function isQueenHighDrawHand(cards: readonly Card[]): boolean {
+  if (cards.length === 0) return false;
+  const counts = new Map<number, number>();
+  for (const card of cards) {
+    if (card.rankValue > 12) return false;
+    const nextCount = (counts.get(card.rankValue) ?? 0) + 1;
+    if (nextCount >= 4) return false;
+    counts.set(card.rankValue, nextCount);
+  }
+  return true;
+}
+
+export function canSeatDeclareQueenHighRedeal(
+  state: GameState,
+  seat: SeatIndex,
+): boolean {
+  if (!state.config.allowQueenHighRedeal) return false;
+  if (state.phase === 'FINISHED') return false;
+  if (state.eventLog.some((e) => e.type === 'PLAY')) return false;
+  return isQueenHighDrawHand(state.initialHands[seat]);
+}
+
 function computePublicPlayedJokers(state: GameState): {
   bigJokerBy: SeatIndex | null;
   smallJokerBy: SeatIndex | null;
@@ -267,6 +293,7 @@ export function buildPlayerObservation(
     viewerHand: state.hands[viewerSeat].map((c) => ({ ...c })),
     viewerWasDealtDualJokers,
     viewerCanPlayFourTwosBomb: canSeatPlayFourTwosBomb(state, viewerSeat),
+    viewerCanDeclareQueenHighRedeal: canSeatDeclareQueenHighRedeal(state, viewerSeat),
     mustIncludeSpade3,
     dealStarter: state.dealStarter,
     firstLeader: state.firstLeader,

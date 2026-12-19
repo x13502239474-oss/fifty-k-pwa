@@ -430,6 +430,50 @@ export function SettingsModal({
                 }
               />
             </label>
+            <label
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <span>三张最后一手可不带牌单走（默认开启）</span>
+              <input
+                type="checkbox"
+                checked={settings.ruleConfig.allowBareTripleOnLastPlay}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    ...settings,
+                    ruleConfig: {
+                      ...settings.ruleConfig,
+                      allowBareTripleOnLastPlay: e.target.checked,
+                    },
+                  })
+                }
+              />
+            </label>
+            <label
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <span>Q大不打牌（无K/A/2/大小王且无炸弹可和牌重发）</span>
+              <input
+                type="checkbox"
+                checked={settings.ruleConfig.allowQueenHighRedeal}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    ...settings,
+                    ruleConfig: {
+                      ...settings.ruleConfig,
+                      allowQueenHighRedeal: e.target.checked,
+                    },
+                  })
+                }
+              />
+            </label>
           </div>
         </div>
       </div>

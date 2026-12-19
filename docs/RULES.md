@@ -24,7 +24,8 @@
 | 单张 (`SINGLE`) | 任意单张；不能出单顺子 |
 | 对子 (`PAIR`) | 两张同点数（含 3..A；禁对子 2） |
 | 连对 (`CONSECUTIVE_PAIRS`) | ≥ 2 对连续点数对子（3..A，不含 2），同组数按最大牌点数比大小 |
-| 三带一 (`TRIPLE_PLUS_SINGLE`) | 三张同点数（3..A）+ 1 张单牌；**禁止任何时候裸出三张** |
+| 三张（尾手单走） (`TRIPLE`) | 三张同点数（3..A，不含 222）；**仅限玩家最后一手只剩这 3 张牌时允许不带牌单走**，其余时候仍须带牌 |
+| 三带一 (`TRIPLE_PLUS_SINGLE`) | 三张同点数（3..A）+ 1 张单牌 |
 | 三带二（散牌）(`TRIPLE_PLUS_TWO_SINGLES`) | 三张同点数（3..A）+ 2 张不同点数的散牌；**下家只能用更大的三带二（散牌）或五十K/炸弹压制**（与三带一、三带一对互不压制） |
 | 三带一对 (`TRIPLE_PLUS_PAIR`) | 三张同点数（3..A）+ 1 对有效对子（非 2）；下家只能用更大的三带一对或五十K/炸弹压制 |
 | 连三带单 (`AIRPLANE_SINGLES`) | ≥ 2 组连续三张（3..A）+ 等量单牌 |
@@ -78,7 +79,8 @@
 |---|---|---|
 | `allowTwoInKicker` | `true` | 是否允许单张 `2` 作为三带一 / 连三带单的翅膀 |
 | `allowPairAsTwoSinglesInAirplane` | `true` | 连三带单时，两张同点数（非主体点数）是否可视为两张单牌 |
-| `allowBareTripleOnLastPlay` | `false` | 末手只剩 3 张同点数时是否允许裸出（默认严格禁止） |
+| `allowBareTripleOnLastPlay` | `true` | 末手只剩 3 张同点数（3..A，不含 222）时允许不带牌单走 |
+| `allowQueenHighRedeal` | `true` | Q大不打牌：首张牌打出前，手牌无 K/A/2/大小王且无四牌炸弹（不含四个 Q）可单方面宣布和牌重发 |
 | `fourTwosRequiresJokersStillInHand` | `false` | 历史兼容开关（当前规则已调整为：只要本局有人宣战即可出 `2222` 炸弹，不要求双王） |
 | `endImmediatelyOnThirdFinish` | `true` | 三游出完后是否立即终局（设为 `false` 则允许末游最后表态压牌） |
 | `lastPlayerRemainingCardsRule` | `'DISCARD'` | 末游手中未打出的 5/10/K 归属：`'DISCARD'`（作废）/ `'TO_FIRST_TEAM'` / `'TO_SELF'` |
