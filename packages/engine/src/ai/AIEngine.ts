@@ -106,7 +106,10 @@ function findGuaranteedWinLead(
 ): Combo | null {
   if (hand.length === 0 || depth > 4) return null;
 
-  const fullDirect = evaluateCombo(hand, obs.config, { isLastPlay: true });
+  const fullDirect = evaluateCombo(hand, obs.config, {
+    isLastPlay: true,
+    singleThreeAsFourBomb: depth === 0 && obs.viewerCanPlaySplitThreeBomb,
+  });
   if (
     fullDirect &&
     (fullDirect.type !== 'BOMB_2222' || obs.viewerCanPlayFourTwosBomb)
@@ -118,6 +121,7 @@ function findGuaranteedWinLead(
 
   const leads = findAllLegalMoves(hand, null, {
     canPlayFourTwosBomb: obs.viewerCanPlayFourTwosBomb,
+    canPlaySingleThreeAsBomb: depth === 0 && obs.viewerCanPlaySplitThreeBomb,
     mustIncludeCardId: depth === 0 && obs.mustIncludeSpade3 ? 'S3' : undefined,
     config: obs.config,
   });
@@ -256,6 +260,14 @@ function scoreMove(
   const movePoints = sumCardPoints(move.cards);
   const trickPoints = existingTablePoints + movePoints;
 
+  // Split four-threes opening: holding all four 3s and opening with three 3s turns the remaining single 3 into a BOMB_4(3)
+  const isSplitFourThreesOpening =
+    obs.config.allowSplitFourThreesBomb &&
+    !obs.eventLog.some((e) => e.type === 'PLAY' && e.seat === obs.viewerSeat) &&
+    hand.filter((c) => c.rank === '3').length === 4 &&
+    move.cards.filter((c) => c.rank === '3').length === 3;
+  const splitFourThreesBonus = level >= 2 && isSplitFourThreesOpening ? 18 : 0;
+
   const isDeclared1v3Ally =
     !isLead &&
     winningSeat !== null &&
@@ -282,7 +294,7 @@ function scoreMove(
 
   // L2 Beginner: keeps bombs/50Ks for meaningful existing table points or enemy jokers
   if (level === 2) {
-    let s = move.cards.length * 7 - move.mainRank * 1.1;
+    let s = move.cards.length * 7 - move.mainRank * 1.1 + splitFourThreesBonus;
     if (move.bombTier > 0) {
       if (!isLead && isConfirmedAlly && rem.length > 0) {
         s -= 120;
@@ -314,15 +326,20 @@ function scoreMove(
 
   const turnWeight = level === 3 ? 12 : 16;
   const strengthWeight = level === 3 ? 0.65 : 0.95;
-  let score = turnDelta * turnWeight + strengthDelta * strengthWeight;
+  let score =
+    turnDelta * turnWeight +
+    strengthDelta * strengthWeight +
+    splitFourThreesBonus;
   if (level === 3) {
     score += (rng() - 0.5) * 5;
   }
   score -= after.leftoverBareTriples * 28;
 
-  // Never break bombs / real 50K for normal plays
+  // Never break bombs / real 50K for normal plays (except valid split-four-threes opening)
   if (move.bombTier === 0) {
-    if (after.bombs4.length < before.bombs4.length) score -= 50;
+    if (after.bombs4.length < before.bombs4.length && !isSplitFourThreesOpening) {
+      score -= 50;
+    }
     if (after.real50Ks.length < before.real50Ks.length) score -= 38;
     if (after.jokerBomb === null && before.jokerBomb !== null) score -= 55;
   }
@@ -605,6 +622,7 @@ export function decideAction(
     obs.currentTrick.winningCombo,
     {
       canPlayFourTwosBomb: obs.viewerCanPlayFourTwosBomb,
+      canPlaySingleThreeAsBomb: obs.viewerCanPlaySplitThreeBomb,
       mustIncludeCardId: obs.mustIncludeSpade3 ? 'S3' : undefined,
       config: obs.config,
     },

@@ -58,6 +58,8 @@ export interface RuleConfig {
   allowTwoInKicker: boolean;
   /** Whether a bare triple is allowed on a player's final (last) play. Default: true */
   allowBareTripleOnLastPlay: boolean;
+  /** Whether a player dealt all four 3s who plays three 3s on their very first play can use the remaining single 3 as a four-3s bomb (BOMB_4, mainRank 3). Default: true */
+  allowSplitFourThreesBomb: boolean;
   /** Whether a player whose dealt hand has Q-high or lower (no K/A/2/Jokers) and no 4-bomb can unilaterally declare a draw & redeal before first play. Default: true */
   allowQueenHighRedeal: boolean;
   /** Whether BOMB_2222 requires jokers still in hand at play time (false = dealt both jokers & declared). */
@@ -75,6 +77,7 @@ export interface RuleConfig {
 export const DEFAULT_RULE_CONFIG: RuleConfig = {
   allowTwoInKicker: true,
   allowBareTripleOnLastPlay: true,
+  allowSplitFourThreesBomb: true,
   allowQueenHighRedeal: true,
   fourTwosRequiresJokersStillInHand: false,
   endImmediatelyOnThirdFinish: true,
@@ -254,6 +257,7 @@ export interface PlayerObservation {
   viewerHand: Card[];
   viewerWasDealtDualJokers: boolean;
   viewerCanPlayFourTwosBomb: boolean;
+  viewerCanPlaySplitThreeBomb: boolean;
   viewerCanDeclareQueenHighRedeal: boolean;
   mustIncludeSpade3: boolean;
   dealStarter: SeatIndex;

@@ -63,6 +63,8 @@ export function RulesModal({ onClose }: RulesModalProps) {
             <strong style={{ color: 'var(--text-primary)' }}>5. 五十K与炸弹层级</strong>
             <div>
               双王炸 &gt; 四2炸弹（只要本局有人宣战即可用，不限双王）&gt; 普通四牌炸弹（AAAA..3333）&gt; 真五十K（♠ &gt; ♥ &gt; ♣ &gt; ♦）&gt; 假五十K（互不压制）&gt; 普通牌型。
+              <br />
+              • <strong>四个 3 拆炸特例</strong>：若起手拿到全部四个 3，且<strong>第一手先出了三个 3</strong>（如三带一/三带二/连三带牌含 333），则剩下的那一张 3 可视为<strong>四个 3 炸弹</strong>使用（仅此情形生效，若第一手出了其他牌、单 3 或对 3 则不成立）。
             </div>
           </section>
 

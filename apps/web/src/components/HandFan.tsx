@@ -29,6 +29,7 @@ interface HandFanProps {
   onChangeSortPreset: (preset: HandSortPreset) => void;
   winningCombo: Combo | null;
   canPlayFourTwosBomb: boolean;
+  canPlaySplitThreeBomb?: boolean;
   mustIncludeSpade3: boolean;
   enableSplit50KHint?: boolean;
   isMobileLandscape?: boolean;
@@ -112,6 +113,7 @@ export function HandFan({
   onChangeSortPreset,
   winningCombo,
   canPlayFourTwosBomb,
+  canPlaySplitThreeBomb = false,
   mustIncludeSpade3,
   enableSplit50KHint = false,
   isMobileLandscape = false,
@@ -294,7 +296,10 @@ export function HandFan({
       return { valid: false, label: '首手出牌必须包含黑桃3 (♠3)' };
     }
     const isLastPlay = selectedCards.length === hand.length;
-    const combo = evaluateCombo(selectedCards, config, { isLastPlay });
+    const combo = evaluateCombo(selectedCards, config, {
+      isLastPlay,
+      singleThreeAsFourBomb: canPlaySplitThreeBomb,
+    });
     if (!combo) {
       if (
         config.allowBareTripleOnLastPlay &&
@@ -327,6 +332,7 @@ export function HandFan({
     selectedCards,
     config,
     canPlayFourTwosBomb,
+    canPlaySplitThreeBomb,
     winningCombo,
     mustIncludeSpade3,
   ]);

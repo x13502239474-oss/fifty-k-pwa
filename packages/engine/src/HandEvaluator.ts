@@ -117,6 +117,7 @@ function findAirplaneRun(
 
 export interface EvaluateComboOptions {
   isLastPlay?: boolean;
+  singleThreeAsFourBomb?: boolean;
 }
 
 export function evaluateCombo(
@@ -135,6 +136,13 @@ export function evaluateCombo(
   }
 
   if (n === 1) {
+    if (
+      config.allowSplitFourThreesBomb &&
+      options?.singleThreeAsFourBomb &&
+      cards[0].rank === '3'
+    ) {
+      return makeCombo('BOMB_4', cards, 3, 4);
+    }
     return makeCombo('SINGLE', cards, cards[0].rankValue, 1);
   }
 
@@ -322,6 +330,7 @@ export function evaluateCombo(
 
 export interface LegalMoveContext {
   canPlayFourTwosBomb: boolean;
+  canPlaySingleThreeAsBomb?: boolean;
   mustIncludeCardId?: string;
   config?: RuleConfig;
 }
@@ -420,6 +429,14 @@ export function findAllLegalMoves(
   if (wantType('SINGLE')) {
     const ranks = [...byRank.keys()].sort((a, b) => a - b);
     for (const r of ranks) {
+      if (
+        r === 3 &&
+        config.allowSplitFourThreesBomb &&
+        context.canPlaySingleThreeAsBomb
+      ) {
+        // Remaining single 3 is emitted as BOMB_4(3) in section 9b to match MoveValidator
+        continue;
+      }
       if (currentCombo && r <= currentCombo.mainRank) continue;
       const picked = pickPreferredCards(byRank.get(r)!, 1, protectedIds, mustId);
       pushIfBeats(evaluateCombo(picked, config));
@@ -773,6 +790,16 @@ export function findAllLegalMoves(
   for (const [r, list] of byRank.entries()) {
     if (r <= 14 && list.length === 4) {
       pushIfBeats(evaluateCombo(list, config));
+    }
+  }
+
+  // 9b. Split four-threes rule: remaining single 3 acts as BOMB_4 (mainRank 3)
+  if (config.allowSplitFourThreesBomb && context.canPlaySingleThreeAsBomb) {
+    const threes = byRank.get(3) ?? [];
+    if (threes.length === 1) {
+      pushIfBeats(
+        evaluateCombo(threes, config, { singleThreeAsFourBomb: true }),
+      );
     }
   }
 

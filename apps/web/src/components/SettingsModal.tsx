@@ -474,6 +474,28 @@ export function SettingsModal({
                 }
               />
             </label>
+            <label
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <span>四个3先走三个3，剩一张3视为炸弹</span>
+              <input
+                type="checkbox"
+                checked={settings.ruleConfig.allowSplitFourThreesBomb}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    ...settings,
+                    ruleConfig: {
+                      ...settings.ruleConfig,
+                      allowSplitFourThreesBomb: e.target.checked,
+                    },
+                  })
+                }
+              />
+            </label>
           </div>
         </div>
       </div>

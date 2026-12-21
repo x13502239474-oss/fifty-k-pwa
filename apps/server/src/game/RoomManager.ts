@@ -625,6 +625,10 @@ export class RoomManager {
         gs.currentTrick.plays.length === 0;
       const moves = findAllLegalMoves(gs.hands[expectedSeat], null, {
         canPlayFourTwosBomb: gs.declaredSeat !== null,
+        canPlaySingleThreeAsBomb: GameEngine.canSeatPlaySplitThreeBomb(
+          gs,
+          expectedSeat,
+        ),
         mustIncludeCardId: mustS3 ? 'S3' : undefined,
         config: gs.config,
       });

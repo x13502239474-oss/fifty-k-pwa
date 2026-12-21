@@ -338,6 +338,7 @@ export function GameTable({
     if (!isMyPlayTurn) return [];
     return findAllLegalMoves(obs.viewerHand, obs.currentTrick.winningCombo, {
       canPlayFourTwosBomb: obs.viewerCanPlayFourTwosBomb,
+      canPlaySingleThreeAsBomb: obs.viewerCanPlaySplitThreeBomb,
       mustIncludeCardId: obs.mustIncludeSpade3 ? 'S3' : undefined,
       config: obs.config,
     });
@@ -346,6 +347,7 @@ export function GameTable({
     obs.viewerHand,
     obs.currentTrick.winningCombo,
     obs.viewerCanPlayFourTwosBomb,
+    obs.viewerCanPlaySplitThreeBomb,
     obs.mustIncludeSpade3,
     obs.config,
   ]);
@@ -356,6 +358,7 @@ export function GameTable({
     const cards = obs.viewerHand.filter((c) => selectedIds.has(c.id));
     const combo = evaluateCombo(cards, obs.config, {
       isLastPlay: cards.length === obs.viewerHand.length,
+      singleThreeAsFourBomb: obs.viewerCanPlaySplitThreeBomb,
     });
     if (!combo) return false;
     if (combo.type === 'BOMB_2222' && !obs.viewerCanPlayFourTwosBomb) return false;
@@ -371,6 +374,7 @@ export function GameTable({
     obs.viewerHand,
     obs.config,
     obs.viewerCanPlayFourTwosBomb,
+    obs.viewerCanPlaySplitThreeBomb,
     obs.mustIncludeSpade3,
     obs.currentTrick.winningCombo,
   ]);
@@ -991,7 +995,12 @@ export function GameTable({
                     出过小王
                   </span>
                 )}
-                {obs.viewerWasDealtDualJokers && obs.declaredSeat === null && (
+                {obs.viewerCanPlaySplitThreeBomb && (
+                <span className="pill pill-crimson" style={{ padding: '2px 6px', fontSize: 10 }}>
+                  剩3可炸
+                </span>
+              )}
+              {obs.viewerWasDealtDualJokers && obs.declaredSeat === null && (
                   <span className="pill" style={{ padding: '2px 7px', fontSize: 11 }}>
                     双王静默中
                   </span>
@@ -1096,6 +1105,7 @@ export function GameTable({
             onChangeSortPreset={onChangeSortPreset}
             winningCombo={obs.currentTrick.winningCombo}
             canPlayFourTwosBomb={obs.viewerCanPlayFourTwosBomb}
+            canPlaySplitThreeBomb={obs.viewerCanPlaySplitThreeBomb}
             mustIncludeSpade3={obs.mustIncludeSpade3}
             enableSplit50KHint={isOfflineMode}
             isMobileLandscape={isMobileLandscape}

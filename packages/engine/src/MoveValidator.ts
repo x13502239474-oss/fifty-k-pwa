@@ -1,6 +1,9 @@
 import { canBeat } from './BombEngine.js';
 import { evaluateCombo } from './HandEvaluator.js';
-import { canSeatPlayFourTwosBomb } from './TeamEngine.js';
+import {
+  canSeatPlayFourTwosBomb,
+  canSeatPlaySplitThreeBomb,
+} from './TeamEngine.js';
 import type { Card, Combo, GameState, SeatIndex } from './types.js';
 
 export type ValidationResult =
@@ -66,6 +69,7 @@ export function validatePlay(
 
   const combo = evaluateCombo(selectedCards, state.config, {
     isLastPlay: selectedCards.length === hand.length,
+    singleThreeAsFourBomb: canSeatPlaySplitThreeBomb(state, seat),
   });
   if (!combo) {
     return {

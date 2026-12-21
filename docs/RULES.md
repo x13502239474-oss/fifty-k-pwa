@@ -33,7 +33,7 @@
 | 连三带对 (`AIRPLANE_PAIRS`) | ≥ 2 组连续三张（3..A）+ 等量有效对子（翅膀对子不要求连续，不可混带单与对） |
 | 假五十K (`FAKE_50K`) | 非同花 `5 + 10 + K`；**假五十K 之间互不压制** |
 | 真五十K (`REAL_50K`) | 同花色 `5 + 10 + K`；花色大小 `黑桃 > 红桃 > 梅花 > 方块` |
-| 四牌炸弹 (`BOMB_4`) | 四张同点数（`3333..AAAA`） |
+| 四牌炸弹 (`BOMB_4`) | 四张同点数（`3333..AAAA`）；**特例：起手持四个 3 且个人第一手先出三个 3 时，剩余单张 3 可视为四 3 炸弹** |
 | 四个 2 炸弹 (`BOMB_2222`) | 只要本局有人主动宣战一打三，场上持四个 2 的任意玩家均可打出（不要求双王） |
 | 双王炸 (`JOKER_BOMB`) | 小王 + 大王 |
 
@@ -80,6 +80,7 @@
 | `allowTwoInKicker` | `true` | 是否允许单张 `2` 作为三带一 / 连三带单的翅膀 |
 | `allowPairAsTwoSinglesInAirplane` | `true` | 连三带单时，两张同点数（非主体点数）是否可视为两张单牌 |
 | `allowBareTripleOnLastPlay` | `true` | 末手只剩 3 张同点数（3..A，不含 222）时允许不带牌单走 |
+| `allowSplitFourThreesBomb` | `true` | 起手拿四个 3 且个人第一手先出三个 3 时，剩下一张 3 可视为四 3 炸弹（`BOMB_4`, `mainRank: 3`） |
 | `allowQueenHighRedeal` | `true` | Q大不打牌：首张牌打出前，手牌无 K/A/2/大小王且无四牌炸弹（不含四个 Q）可单方面宣布和牌重发 |
 | `fourTwosRequiresJokersStillInHand` | `false` | 历史兼容开关（当前规则已调整为：只要本局有人宣战即可出 `2222` 炸弹，不要求双王） |
 | `endImmediatelyOnThirdFinish` | `true` | 三游出完后是否立即终局（设为 `false` 则允许末游最后表态压牌） |

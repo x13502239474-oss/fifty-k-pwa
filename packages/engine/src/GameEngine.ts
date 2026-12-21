@@ -15,6 +15,7 @@ import {
 import {
   buildPlayerObservation,
   canSeatDeclareQueenHighRedeal,
+  canSeatPlaySplitThreeBomb,
   isQueenHighDrawHand,
   resolveTrueTeams,
 } from './TeamEngine.js';
@@ -494,6 +495,7 @@ export function getLegalHints(obs: PlayerObservation): Combo[] {
   if (obs.currentTrick.currentTurn !== obs.viewerSeat) return [];
   return findAllLegalMoves(obs.viewerHand, obs.currentTrick.winningCombo, {
     canPlayFourTwosBomb: obs.viewerCanPlayFourTwosBomb,
+    canPlaySingleThreeAsBomb: obs.viewerCanPlaySplitThreeBomb,
     mustIncludeCardId: obs.mustIncludeSpade3 ? 'S3' : undefined,
     config: obs.config,
   });
@@ -530,6 +532,7 @@ export const GameEngine = {
   submitSurrender,
   redealForQueenHigh,
   canSeatDeclareQueenHighRedeal,
+  canSeatPlaySplitThreeBomb,
   isQueenHighDrawHand,
   validatePlay,
   validatePass,

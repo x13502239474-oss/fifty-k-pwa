@@ -73,6 +73,32 @@ export function canSeatPlayFourTwosBomb(state: GameState, _seat: SeatIndex): boo
 }
 
 /**
+ * 拆四个三特例: player was dealt all four 3s, their VERY FIRST play of the round
+ * contained exactly three 3s, and they currently hold the remaining single 3.
+ */
+export function canSeatPlaySplitThreeBomb(
+  state: GameState,
+  seat: SeatIndex,
+): boolean {
+  if (!state.config.allowSplitFourThreesBomb) return false;
+  if (state.phase === 'FINISHED') return false;
+  const initialThrees = state.initialHands[seat].filter(
+    (c) => c.rank === '3',
+  ).length;
+  if (initialThrees !== 4) return false;
+  const currentThrees = state.hands[seat].filter((c) => c.rank === '3').length;
+  if (currentThrees !== 1) return false;
+  const firstPlayBySeat = state.eventLog.find(
+    (e) => e.type === 'PLAY' && e.seat === seat,
+  );
+  if (!firstPlayBySeat || firstPlayBySeat.type !== 'PLAY') return false;
+  const threesInFirstPlay = firstPlayBySeat.combo.cards.filter(
+    (c) => c.rank === '3',
+  ).length;
+  return threesInFirstPlay === 3;
+}
+
+/**
  * Q大不打牌: every card is Q or lower (no K/A/2/SJ/BJ, i.e. rankValue <= 12)
  * AND the hand contains no 4-of-a-kind bomb (explicitly excludes QQQQ and any 3333..JJJJ).
  */
@@ -293,6 +319,7 @@ export function buildPlayerObservation(
     viewerHand: state.hands[viewerSeat].map((c) => ({ ...c })),
     viewerWasDealtDualJokers,
     viewerCanPlayFourTwosBomb: canSeatPlayFourTwosBomb(state, viewerSeat),
+    viewerCanPlaySplitThreeBomb: canSeatPlaySplitThreeBomb(state, viewerSeat),
     viewerCanDeclareQueenHighRedeal: canSeatDeclareQueenHighRedeal(state, viewerSeat),
     mustIncludeSpade3,
     dealStarter: state.dealStarter,

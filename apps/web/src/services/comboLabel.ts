@@ -29,6 +29,13 @@ export function formatComboName(combo: Combo): string {
   if (combo.type === 'REAL_50K' && combo.suitOrder) {
     return `${SUIT_LABEL[combo.suitOrder] ?? ''}真五十K`;
   }
+  if (
+    combo.type === 'BOMB_4' &&
+    combo.mainRank === 3 &&
+    combo.cards.length === 1
+  ) {
+    return '四3炸弹(单3)';
+  }
   return COMBO_NAMES[combo.type];
 }
 

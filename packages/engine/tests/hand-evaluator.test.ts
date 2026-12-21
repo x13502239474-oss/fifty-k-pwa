@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   canBeat,
   canSeatDeclareQueenHighRedeal,
+  canSeatPlaySplitThreeBomb,
   createRound,
   DEFAULT_RULE_CONFIG,
   evaluateCombo,
@@ -492,5 +493,153 @@ describe('HandEvaluator & BombEngine', () => {
     const afterPlay = submitPlay(st, declSeat, [st.hands[declSeat][0].id]);
     expect(canSeatDeclareQueenHighRedeal(afterPlay, 1)).toBe(false);
     expect(() => redealForQueenHigh(afterPlay, 1)).toThrow(/NOT_ELIGIBLE_QUEEN_HIGH/);
+  });
+
+  it('supports split four-threes bomb ONLY when dealt four 3s and opening with three 3s', () => {
+    const buildDeck = (
+      h0: string[],
+      h1: string[],
+      h2: string[],
+      h3: string[],
+    ) => {
+      const used = new Set([...h0, ...h1, ...h2, ...h3]);
+      const suits = ['S', 'H', 'C', 'D'];
+      const ranks = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
+      const pool: string[] = [];
+      for (const s of suits) for (const r of ranks) pool.push(`${s}${r}`);
+      pool.push('JOKER_S', 'JOKER_B');
+      const rem = pool.filter((id) => !used.has(id));
+      const full: string[][] = [[...h0], [...h1], [...h2], [...h3]];
+      const targets = [14, 14, 13, 13];
+      for (let i = 0; i < 4; i++) {
+        while (full[i].length < targets[i]) full[i].push(rem.pop()!);
+      }
+      const deck: ReturnType<typeof parseCardId>[] = [];
+      for (let r = 0; r < 14; r++) {
+        for (let s = 0; s < 4; s++) {
+          if (r < full[s].length) deck.push(parseCardId(full[s][r]));
+        }
+      }
+      return deck;
+    };
+
+    // Case 1: Dealt four 3s, first play is 333 + 7 -> remaining D3 becomes BOMB_4(3)
+    const deck = buildDeck(
+      ['S3', 'H3', 'C3', 'D3', 'S7', 'S8'],
+      ['S5', 'S10', 'SK'],
+      ['S4', 'H4', 'C4', 'D4'],
+      ['JOKER_B', 'JOKER_S'],
+    );
+    let st = createRound({ dealStarter: 0, customDeck: deck });
+    for (let i = 0; i < 4; i++) {
+      st = submitDeclaration(st, st.declarationOrder[st.declarationIndex], false);
+    }
+    expect(canSeatPlaySplitThreeBomb(st, 0)).toBe(false);
+
+    // Seat 0 opens with S3 + H3 + C3 + S7
+    st = submitPlay(st, 0, ['S3', 'H3', 'C3', 'S7']);
+    expect(canSeatPlaySplitThreeBomb(st, 0)).toBe(true);
+    expect(getObservation(st, 0).viewerCanPlaySplitThreeBomb).toBe(true);
+    expect(getObservation(st, 1).viewerCanPlaySplitThreeBomb).toBe(false);
+
+    // Seat 1 plays Spade real 50K!
+    st = submitPlay(st, 1, ['S5', 'S10', 'SK']);
+    st = submitPass(st, 2);
+    st = submitPass(st, 3);
+
+    // Seat 0 beats REAL_50K with the remaining single D3 acting as BOMB_4(3)!
+    const legalVs50K = findAllLegalMoves(st.hands[0], st.currentTrick.winningCombo, {
+      canPlayFourTwosBomb: false,
+      canPlaySingleThreeAsBomb: true,
+      config: st.config,
+    });
+    const d3Bomb = legalVs50K.find(
+      (m) => m.type === 'BOMB_4' && m.cards.length === 1 && m.cards[0].id === 'D3',
+    );
+    expect(d3Bomb).toBeDefined();
+    expect(d3Bomb!.mainRank).toBe(3);
+
+    expect(validatePlay(st, 0, ['D3']).ok).toBe(true);
+    st = submitPlay(st, 0, ['D3']);
+    expect(st.currentTrick.winningCombo?.type).toBe('BOMB_4');
+    expect(st.currentTrick.winningCombo?.mainRank).toBe(3);
+    expect(st.currentTrick.winningCombo?.cards).toHaveLength(1);
+    expect(canSeatPlaySplitThreeBomb(st, 0)).toBe(false);
+
+    // BOMB_4(4444) still beats the single-3 bomb (4 > 3)
+    expect(validatePlay(st, 2, ['S4', 'H4', 'C4', 'D4']).ok).toBe(false); // not seat 2's turn yet
+    st = submitPass(st, 1);
+    expect(validatePlay(st, 2, ['S4', 'H4', 'C4', 'D4']).ok).toBe(true);
+
+    // Case 2: Leading with eligible single D3 emits BOMB_4(3), NOT normal SINGLE
+    let stLead = createRound({ dealStarter: 0, customDeck: deck });
+    for (let i = 0; i < 4; i++) {
+      stLead = submitDeclaration(stLead, stLead.declarationOrder[stLead.declarationIndex], false);
+    }
+    stLead = submitPlay(stLead, 0, ['S3', 'H3', 'C3', 'S7']);
+    stLead = submitPass(stLead, 1);
+    stLead = submitPass(stLead, 2);
+    stLead = submitPass(stLead, 3);
+    const leadMoves = findAllLegalMoves(stLead.hands[0], null, {
+      canPlayFourTwosBomb: false,
+      canPlaySingleThreeAsBomb: true,
+      config: stLead.config,
+    });
+    expect(
+      leadMoves.some((m) => m.type === 'SINGLE' && m.cards[0].rank === '3'),
+    ).toBe(false);
+    expect(
+      leadMoves.some((m) => m.type === 'BOMB_4' && m.cards.length === 1 && m.cards[0].rank === '3'),
+    ).toBe(true);
+
+    // Case 3: First play is another card (S8), THEN plays 333+S7 -> NOT eligible!
+    let stOtherFirst = createRound({ dealStarter: 0, customDeck: deck });
+    stOtherFirst = submitDeclaration(stOtherFirst, 0, true);
+    stOtherFirst = submitPlay(stOtherFirst, 0, ['S8']);
+    stOtherFirst = submitPass(stOtherFirst, 1);
+    stOtherFirst = submitPass(stOtherFirst, 2);
+    stOtherFirst = submitPass(stOtherFirst, 3);
+    stOtherFirst = submitPlay(stOtherFirst, 0, ['S3', 'H3', 'C3', 'S7']);
+    expect(canSeatPlaySplitThreeBomb(stOtherFirst, 0)).toBe(false);
+    const singleD3 = evaluateCombo(cards('D3'), DEFAULT_RULE_CONFIG, {
+      singleThreeAsFourBomb: false,
+    })!;
+    expect(singleD3.type).toBe('SINGLE');
+
+    // Case 4: Dealt four 3s, first play is single S3 -> NOT eligible!
+    let stSingleFirst = createRound({ dealStarter: 0, customDeck: deck });
+    for (let i = 0; i < 4; i++) {
+      stSingleFirst = submitDeclaration(
+        stSingleFirst,
+        stSingleFirst.declarationOrder[stSingleFirst.declarationIndex],
+        false,
+      );
+    }
+    stSingleFirst = submitPlay(stSingleFirst, 0, ['S3']);
+    expect(canSeatPlaySplitThreeBomb(stSingleFirst, 0)).toBe(false);
+
+    // Case 5: Dealt four 3s, first play is 333 + S7 + S8 (triple + 2 singles) -> eligible!
+    let stT2s = createRound({ dealStarter: 0, customDeck: deck });
+    for (let i = 0; i < 4; i++) {
+      stT2s = submitDeclaration(stT2s, stT2s.declarationOrder[stT2s.declarationIndex], false);
+    }
+    stT2s = submitPlay(stT2s, 0, ['S3', 'H3', 'C3', 'S7', 'S8']);
+    expect(canSeatPlaySplitThreeBomb(stT2s, 0)).toBe(true);
+
+    // Case 6: Config disabled -> NOT eligible
+    let stDisabled = createRound({
+      dealStarter: 0,
+      customDeck: deck,
+      config: { allowSplitFourThreesBomb: false },
+    });
+    for (let i = 0; i < 4; i++) {
+      stDisabled = submitDeclaration(
+        stDisabled,
+        stDisabled.declarationOrder[stDisabled.declarationIndex],
+        false,
+      );
+    }
+    stDisabled = submitPlay(stDisabled, 0, ['S3', 'H3', 'C3', 'S7']);
+    expect(canSeatPlaySplitThreeBomb(stDisabled, 0)).toBe(false);
   });
 });
