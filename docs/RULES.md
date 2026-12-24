@@ -31,6 +31,7 @@
 | 连三带单 (`AIRPLANE_SINGLES`) | ≥ 2 组连续三张（3..A）+ 等量单牌 |
 | 连三带二（散牌） (`AIRPLANE_TWO_SINGLES`) | ≥ 2 组连续三张（3..A）+ 每组带 2 张散牌（如两连三各带 2 张单牌，共 10 张） |
 | 连三带对 (`AIRPLANE_PAIRS`) | ≥ 2 组连续三张（3..A）+ 等量有效对子（翅膀对子不要求连续，不可混带单与对） |
+| 四带二 (`FOUR_PLUS_TWO`) | 四张同点数（3..A，不含 2222）+ 任意两张牌（两张散牌或一对非 2 对子，不含大小王同带）；**仅作为普通牌型，无炸弹效果，可被更大四带二、五十K、炸弹或王炸压制** |
 | 假五十K (`FAKE_50K`) | 非同花 `5 + 10 + K`；**假五十K 之间互不压制** |
 | 真五十K (`REAL_50K`) | 同花色 `5 + 10 + K`；花色大小 `黑桃 > 红桃 > 梅花 > 方块` |
 | 四牌炸弹 (`BOMB_4`) | 四张同点数（`3333..AAAA`）；**特例：起手持四个 3 且个人第一手先出三个 3 时，剩余单张 3 可视为四 3 炸弹** |
@@ -82,6 +83,7 @@
 | `allowBareTripleOnLastPlay` | `true` | 末手只剩 3 张同点数（3..A，不含 222）时允许不带牌单走 |
 | `allowSplitFourThreesBomb` | `true` | 起手拿四个 3 且个人第一手先出三个 3 时，剩下一张 3 可视为四 3 炸弹（`BOMB_4`, `mainRank: 3`） |
 | `allowQueenHighRedeal` | `true` | Q大不打牌：首张牌打出前，手牌无 K/A/2/大小王且无四牌炸弹（不含四个 Q）可单方面宣布和牌重发 |
+| `allowFourPlusTwo` | `true` | 允许四带二作为普通牌型出牌（无炸弹效果，可被更大四带二/五十K/炸弹/王炸压制） |
 | `fourTwosRequiresJokersStillInHand` | `false` | 历史兼容开关（当前规则已调整为：只要本局有人宣战即可出 `2222` 炸弹，不要求双王） |
 | `endImmediatelyOnThirdFinish` | `true` | 三游出完后是否立即终局（设为 `false` 则允许末游最后表态压牌） |
 | `lastPlayerRemainingCardsRule` | `'DISCARD'` | 末游手中未打出的 5/10/K 归属：`'DISCARD'`（作废）/ `'TO_FIRST_TEAM'` / `'TO_SELF'` |

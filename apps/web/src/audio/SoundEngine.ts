@@ -554,6 +554,11 @@ class SoundEngineImpl {
           this.playOvertakeVoice(mainRank >= 13);
         }
         return;
+      case 'FOUR_PLUS_TWO':
+        if (isOvertake) {
+          this.playOvertakeVoice(mainRank >= 12);
+        }
+        return;
       case 'TRIPLE_PLUS_SINGLE':
         this.playVoice(
           isOvertake && Math.random() < 0.45 ? 'dani' : 'sandaiyi',

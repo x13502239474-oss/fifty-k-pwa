@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildBeliefState,
   buildReplayRecord,
   createDeck,
   createRound,
   decideAction,
   decideDeclaration,
   getObservation,
-  runPairedBenchmark,
+  runPureTeamBenchmark,
   simulateRound,
   submitDeclaration,
   submitPlay,
@@ -98,19 +99,213 @@ describe('5-Tier AI Engine (Spec 17.4)', () => {
     }
   });
 
-  it('demonstrates clear paired-deal skill progression L5 > L3 > L1 and L5 > L4', () => {
-    const r51 = runPairedBenchmark(5, 1, 60, 77001);
-    expect(r51.highAvgDeltaPerSeatRound).toBeGreaterThan(8);
-    expect(r51.highWinRate).toBeGreaterThan(0.55);
+  it('demonstrates clear unbiased pure-team skill progression L5 > L3 > L1 and L5 > L4', () => {
+    const r51 = runPureTeamBenchmark(5, 1, 30, 91501);
+    const r53 = runPureTeamBenchmark(5, 3, 30, 91503);
+    const r31 = runPureTeamBenchmark(3, 1, 30, 91301);
 
-    const r53 = runPairedBenchmark(5, 3, 80, 77002);
-    expect(r53.highAvgDeltaPerSeatRound).toBeGreaterThan(0);
+    // Performance check: L5 avg decision time well under 60ms (smooth on mobile browsers)
+    expect(r53.highAvgMs).toBeLessThan(60);
+    // Genuine monotonic improvement across the upgraded PIMC tiers
+    expect(r51.avgTeamDiff2v2).toBeGreaterThan(8);
+    expect(r51.winRate2v2).toBeGreaterThan(0.55);
+    expect(r53.avgTeamDiff2v2).toBeGreaterThan(0);
+    expect(r31.avgTeamDiff2v2).toBeGreaterThan(0);
+  }, 45000);
 
-    const r31 = runPairedBenchmark(3, 1, 60, 77003);
-    expect(r31.highAvgDeltaPerSeatRound).toBeGreaterThan(3);
+  it('strictly cooperates with confirmed teammates (yields lead, feeds 1-2 card ally, blocks 1-card enemy)', () => {
+    const deck = createDeck();
+    const card = (id: string) => deck.find((c) => c.id === id)!;
+    let st = createRound({ dealStarter: 0, customDeck: deck });
+    // Seat 0 declares 1v3 -> Seats 1, 2, 3 are confirmed teammates
+    st = submitDeclaration(st, 0, true);
+    const obs0 = getObservation(st, 0);
+    st = submitPlay(st, 0, [obs0.viewerHand[0].id]);
 
-    // Performance check: L5 avg decision time well under 120ms
-    expect(r53.highAvgMs).toBeLessThan(120);
+    const base2 = getObservation(st, 2);
+
+    // 1. Teammate Seat 1 is winning with SK on a 10-pt trick; Seat 2 holds SA and S2 -> MUST PASS!
+    const yieldObs: typeof base2 = {
+      ...base2,
+      viewerSeat: 2,
+      viewerHand: ['SA', 'S2', 'S9', 'H9', 'D7', 'C6', 'H4', 'C3'].map(card),
+      players: base2.players.map((p) =>
+        p.seat === 0
+          ? { ...p, handCount: 10 }
+          : p.seat === 1
+            ? { ...p, handCount: 6 }
+            : p.seat === 2
+              ? { ...p, handCount: 8 }
+              : { ...p, handCount: 9 },
+      ) as typeof base2.players,
+      currentTrick: {
+        ...base2.currentTrick,
+        currentTurn: 2,
+        winningSeat: 1, // Confirmed 1v3 ally
+        tablePoints: 10,
+        winningCombo: {
+          type: 'SINGLE',
+          cards: [card('SK')],
+          mainRank: 13,
+          length: 1,
+          bombTier: 0,
+        },
+      },
+    };
+    for (const lvl of [3, 4, 5] as const) {
+      expect(decideAction(yieldObs, lvl, () => 0.5).type).toBe('PASS');
+    }
+
+    // 2. Seat 2 leads with next active teammate Seat 3 holding 1 card left -> MUST feed lowest single!
+    const feed1Obs: typeof base2 = {
+      ...base2,
+      viewerSeat: 2,
+      viewerHand: ['S4', 'S9', 'H9', 'SQ', 'HQ', 'DA', 'CA'].map(card),
+      players: base2.players.map((p) =>
+        p.seat === 0
+          ? { ...p, handCount: 6 }
+          : p.seat === 1
+            ? { ...p, handCount: 7 }
+            : p.seat === 2
+              ? { ...p, handCount: 7 }
+              : { ...p, handCount: 1 },
+      ) as typeof base2.players,
+      currentTrick: {
+        ...base2.currentTrick,
+        currentTurn: 2,
+        winningSeat: null,
+        winningCombo: null,
+        tablePoints: 0,
+      },
+    };
+    const feed1Act = decideAction(feed1Obs, 5, () => 0.5);
+    expect(feed1Act.type).toBe('PLAY');
+    if (feed1Act.type === 'PLAY') {
+      // Must feed a single card (<= 10) to give 1-card teammate a chance to finish, never a pair!
+      expect(feed1Act.cardIds).toHaveLength(1);
+      const fedCard = card(feed1Act.cardIds[0]);
+      expect(fedCard.rankValue).toBeLessThanOrEqual(10);
+    }
+
+    // 3. Seat 2 leads with next active teammate Seat 3 holding 2 cards left -> MUST feed lowest pair!
+    const feed2Obs: typeof base2 = {
+      ...feed1Obs,
+      players: feed1Obs.players.map((p) =>
+        p.seat === 3 ? { ...p, handCount: 2 } : p,
+      ) as typeof base2.players,
+    };
+    const feed2Act = decideAction(feed2Obs, 5, () => 0.5);
+    expect(feed2Act.type).toBe('PLAY');
+    if (feed2Act.type === 'PLAY') {
+      expect(feed2Act.cardIds).toHaveLength(2);
+      expect(feed2Act.cardIds.every((id) => id.endsWith('9'))).toBe(true);
+    }
+
+    // 4. Seat 2 leads with solo enemy Seat 0 holding 1 card left -> MUST NOT feed non-boss single!
+    const blockObs: typeof base2 = {
+      ...base2,
+      viewerSeat: 2,
+      viewerHand: ['S4', 'S9', 'H9', 'D7', 'C7', 'H8', 'D8'].map(card),
+      players: base2.players.map((p) =>
+        p.seat === 0
+          ? { ...p, handCount: 1 }
+          : p.seat === 1
+            ? { ...p, handCount: 8 }
+            : p.seat === 2
+              ? { ...p, handCount: 7 }
+              : { ...p, handCount: 9 },
+      ) as typeof base2.players,
+      currentTrick: {
+        ...base2.currentTrick,
+        currentTurn: 2,
+        winningSeat: null,
+        winningCombo: null,
+        tablePoints: 0,
+      },
+    };
+    const blockAct = decideAction(blockObs, 5, () => 0.5);
+    expect(blockAct.type).toBe('PLAY');
+    if (blockAct.type === 'PLAY') {
+      // Plays consecutive pairs or pair, NOT the lone S4!
+      expect(blockAct.cardIds.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('infers SJ partner likelihood from bombing behavior even while holding BJ', () => {
+    const deck = createDeck();
+    const card = (id: string) => deck.find((c) => c.id === id)!;
+    let st = createRound({ dealStarter: 0, customDeck: deck });
+    for (let i = 0; i < 4; i++) {
+      st = submitDeclaration(st, st.declarationOrder[st.declarationIndex], false);
+    }
+    const base = getObservation(st, 0);
+    const obsWithBombEvent: typeof base = {
+      ...base,
+      declaredSeat: null,
+      viewerSeat: 0,
+      viewerHand: ['JOKER_B', 'S6', 'H7', 'D8', 'C9', 'S10'].map(card),
+      eventLog: [
+        {
+          seq: 1,
+          type: 'PLAY',
+          seat: 0,
+          combo: {
+            type: 'SINGLE',
+            cards: [card('S2')],
+            mainRank: 15,
+            length: 1,
+            bombTier: 0,
+          },
+          remainingCount: 6,
+        },
+        {
+          seq: 2,
+          type: 'PLAY',
+          seat: 1,
+          combo: {
+            type: 'BOMB_4',
+            cards: ['S4', 'H4', 'C4', 'D4'].map(card),
+            mainRank: 4,
+            length: 4,
+            bombTier: 3,
+          },
+          remainingCount: 9,
+        },
+      ],
+    };
+    const belief = buildBeliefState(obsWithBombEvent);
+    // Seat 1 bombed viewer (BJ holder) on a 0-pt trick -> much less likely to be SJ teammate!
+    expect(belief.seatBeliefs[1].teammateProb).toBeLessThan(
+      belief.seatBeliefs[2].teammateProb,
+    );
+    expect(belief.seatBeliefs[1].teammateProb).toBeLessThan(
+      belief.seatBeliefs[3].teammateProb,
+    );
+  });
+
+  it('uses FOUR_PLUS_TWO immediately to finish with 6 cards', () => {
+    const deck = createDeck();
+    const card = (id: string) => deck.find((c) => c.id === id)!;
+    let st = createRound({ dealStarter: 0, customDeck: deck });
+    st = submitDeclaration(st, 0, true);
+    const base = getObservation(st, 0);
+    const finishObs: typeof base = {
+      ...base,
+      viewerSeat: 0,
+      viewerHand: ['S4', 'H4', 'C4', 'D4', 'S7', 'D9'].map(card),
+      currentTrick: {
+        ...base.currentTrick,
+        currentTurn: 0,
+        winningSeat: null,
+        winningCombo: null,
+        tablePoints: 0,
+      },
+    };
+    const act = decideAction(finishObs, 5, () => 0.5);
+    expect(act.type).toBe('PLAY');
+    if (act.type === 'PLAY') {
+      expect(act.cardIds).toHaveLength(6);
+    }
   });
 
   it('never bombs a teammate in declared 1v3 even on a 25-point trick', () => {

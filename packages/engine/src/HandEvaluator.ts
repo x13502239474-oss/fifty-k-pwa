@@ -263,6 +263,35 @@ export function evaluateCombo(
     return makeCombo('CONSECUTIVE_PAIRS', cards, consecMax, n / 2);
   }
 
+  // Four plus two (n === 6): ordinary non-bomb combo (four of a kind 3..A + 2 arbitrary cards, no 2222 body, no pair of 2s, no SJ+BJ)
+  if (n === 6 && config.allowFourPlusTwo) {
+    let fourRank: number | null = null;
+    for (const [r, list] of byRank.entries()) {
+      if (r <= 14 && list.length === 4) {
+        fourRank = r;
+        break;
+      }
+    }
+    if (fourRank !== null) {
+      const kickers = cards.filter((c) => c.rankValue !== fourRank);
+      if (kickers.length === 2) {
+        const hasTwo = kickers.some((c) => c.rankValue === 15);
+        const isPairOfTwos =
+          kickers[0].rankValue === 15 && kickers[1].rankValue === 15;
+        const isJokerPair =
+          kickers.some((c) => c.rankValue === 16) &&
+          kickers.some((c) => c.rankValue === 17);
+        if (
+          !isPairOfTwos &&
+          !isJokerPair &&
+          (config.allowTwoInKicker || !hasTwo)
+        ) {
+          return makeCombo('FOUR_PLUS_TWO', cards, fourRank, 1);
+        }
+      }
+    }
+  }
+
   // Airplane with singles (4 * k cards, k >= 2)
   if (n >= 8 && n % 4 === 0) {
     const k = n / 4;
@@ -759,6 +788,89 @@ export function findAllLegalMoves(
         const pairCombos = generateCombinations(pairCandidates, len, 12);
         for (const pc of pairCombos) {
           pushIfBeats(evaluateCombo([...body, ...pc.flat()], config));
+        }
+      }
+    }
+  }
+
+  // 7b. FOUR_PLUS_TWO (ordinary non-bomb: four of a kind 3..A + 2 cards)
+  if (config.allowFourPlusTwo && wantType('FOUR_PLUS_TWO')) {
+    const ranks = [...byRank.keys()].sort((a, b) => a - b);
+    for (const r of ranks) {
+      if (r >= 15) continue;
+      if (currentCombo && r <= currentCombo.mainRank) continue;
+      const list = byRank.get(r)!;
+      if (list.length !== 4) continue;
+
+      const availableKickers = sortCardsByRank(
+        hand.filter(
+          (c) =>
+            c.rankValue !== r &&
+            (config.allowTwoInKicker || c.rankValue !== 15),
+        ),
+      ).reverse(); // smallest first
+      availableKickers.sort((a, b) => {
+        const ca = byRank.get(a.rankValue)!.length === 1 ? 0 : 1;
+        const cb = byRank.get(b.rankValue)!.length === 1 ? 0 : 1;
+        if (ca !== cb) return ca - cb;
+        if (a.rankValue !== b.rankValue) return a.rankValue - b.rankValue;
+        return a.points - b.points;
+      });
+
+      const byKickerRank = groupCardsByRankValue(availableKickers);
+      const dedupedKickers: Card[] = [];
+      const sortedKickerRanks = [...byKickerRank.keys()].sort((a, b) => {
+        const ca = byKickerRank.get(a)!.length === 1 ? 0 : 1;
+        const cb = byKickerRank.get(b)!.length === 1 ? 0 : 1;
+        if (ca !== cb) return ca - cb;
+        return a - b;
+      });
+      // Pass 1: 1 card per distinct rank
+      for (const kr of sortedKickerRanks) {
+        dedupedKickers.push(
+          pickPreferredCards(byKickerRank.get(kr)!, 1, protectedIds, mustId)[0],
+        );
+      }
+      // Pass 2: allow 2nd card of non-2 rank so 4444+77 is also emitted
+      for (const kr of sortedKickerRanks) {
+        if (kr >= 15) continue;
+        const kList = byKickerRank.get(kr)!;
+        if (kList.length >= 2) {
+          const picked2 = pickPreferredCards(kList, 2, protectedIds, mustId);
+          if (picked2[1]) dedupedKickers.push(picked2[1]);
+        }
+      }
+
+      const seenKickerSignatures = new Set<string>();
+      const pushFourPlusTwo = (k1: Card, k2: Card) => {
+        const sig = [k1.rankValue, k2.rankValue].sort((a, b) => a - b).join(',');
+        if (seenKickerSignatures.has(sig)) return;
+        const combo = evaluateCombo([...list, k1, k2], config);
+        if (combo && combo.type === 'FOUR_PLUS_TWO') {
+          seenKickerSignatures.add(sig);
+          pushIfBeats(combo);
+        }
+      };
+
+      const bodyHasMust = mustId ? list.some((c) => c.id === mustId) : false;
+      if (mustId && !bodyHasMust) {
+        const mustCard = hand.find((c) => c.id === mustId);
+        if (
+          mustCard &&
+          mustCard.rankValue !== r &&
+          (config.allowTwoInKicker || mustCard.rankValue !== 15)
+        ) {
+          for (const other of dedupedKickers) {
+            if (other.id === mustCard.id) continue;
+            pushFourPlusTwo(mustCard, other);
+            if (seenKickerSignatures.size >= 16) break;
+          }
+        }
+      } else {
+        const pairs = generateCombinations(dedupedKickers, 2, 24);
+        for (const [k1, k2] of pairs) {
+          pushFourPlusTwo(k1, k2);
+          if (seenKickerSignatures.size >= 16) break;
         }
       }
     }

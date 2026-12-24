@@ -67,7 +67,7 @@ export function buildBeliefState(obs: PlayerObservation): BeliefState {
   const viewer = obs.viewerSeat;
   const otherSeats = ([0, 1, 2, 3] as SeatIndex[]).filter((s) => s !== viewer);
 
-  // Track joker appearances & tactical actions from eventLog
+  // Track exact joker appearances (from viewer hand + public eventLog only — zero cheating)
   let bjPlayer: SeatIndex | null = obs.viewerHand.some((c) => c.rank === 'BJ')
     ? viewer
     : null;
@@ -75,7 +75,6 @@ export function buildBeliefState(obs: PlayerObservation): BeliefState {
     ? viewer
     : null;
 
-  // Check if viewer already played a joker earlier
   for (const ev of obs.eventLog) {
     if (ev.type === 'PLAY') {
       if (ev.combo.cards.some((c) => c.rank === 'BJ')) bjPlayer = ev.seat;
@@ -83,14 +82,34 @@ export function buildBeliefState(obs: PlayerObservation): BeliefState {
     }
   }
 
-  // Analyze play-by-play interactions with joker holders
+  // Behavioral evidence accumulators (strictly from public events)
   const protectedJoker = new Set<SeatIndex>();
   const attackedJoker = new Set<SeatIndex>();
   const aggroScore = [0, 0, 0, 0];
+  const hostileTo: number[][] = [
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+  ];
+  const yieldedTo: number[][] = [
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+  ];
+  const passedWeakSingleCount = [0, 0, 0, 0];
+  const approxHandCounts = [13, 13, 13, 13];
+  // Rough initial card count tracking using finish state only as fallback
+  for (const p of obs.players) {
+    approxHandCounts[p.seat] = p.handCount;
+  }
 
   let lastWinningSeat: SeatIndex | null = null;
   let lastTrickPoints = 0;
   let lastComboTier = 0;
+  let lastComboType = '';
+  let lastComboMainRank = 0;
   let lastWasJokerPlay = false;
 
   for (const ev of obs.eventLog) {
@@ -98,49 +117,100 @@ export function buildBeliefState(obs: PlayerObservation): BeliefState {
       lastWinningSeat = null;
       lastTrickPoints = 0;
       lastComboTier = 0;
+      lastComboType = '';
+      lastComboMainRank = 0;
       lastWasJokerPlay = false;
       continue;
     }
+
     if (ev.type === 'PLAY') {
       const isJokerPlay = ev.combo.cards.some(
         (c) => c.rank === 'BJ' || c.rank === 'SJ',
       );
       if (ev.combo.bombTier > 0) {
-        aggroScore[ev.seat] += 0.25;
+        aggroScore[ev.seat] += 0.3;
       }
-      if (
-        lastWinningSeat !== null &&
-        lastWinningSeat !== ev.seat &&
-        (lastWasJokerPlay ||
-          lastWinningSeat === bjPlayer ||
-          lastWinningSeat === sjPlayer)
-      ) {
-        if (ev.combo.bombTier > 0 && lastTrickPoints < 20) {
-          attackedJoker.add(ev.seat);
-        } else if (ev.combo.bombTier > 0 && lastComboTier === 0 && isJokerPlay) {
-          // Played joker over joker? Usually opposite or desperate
+
+      if (lastWinningSeat !== null && lastWinningSeat !== ev.seat) {
+        const wSeat = lastWinningSeat;
+        const isBigOvertake =
+          ev.combo.bombTier > 0 ||
+          (ev.combo.type === 'SINGLE' && ev.combo.mainRank >= 15);
+        const wIsKnownJoker =
+          lastWasJokerPlay || wSeat === bjPlayer || wSeat === sjPlayer;
+
+        // Bombing another player on a low/medium trick is a strong hostile signal
+        if (ev.combo.bombTier > 0 && ev.remainingCount > 1) {
+          const weight =
+            lastTrickPoints < 15 ? 2.4 : lastTrickPoints < 25 ? 1.6 : 0.7;
+          hostileTo[ev.seat][wSeat] += weight;
+          if (wIsKnownJoker) {
+            attackedJoker.add(ev.seat);
+          }
+        } else if (
+          ev.combo.type === 'SINGLE' &&
+          lastComboType === 'SINGLE' &&
+          lastTrickPoints < 10 &&
+          ev.remainingCount > 2
+        ) {
+          // Overtaking a high single (K/A/2/SJ) with a 2 or Joker on a tiny pot
+          if (ev.combo.mainRank >= 15 && lastComboMainRank >= 13) {
+            hostileTo[ev.seat][wSeat] += 0.85;
+            if (wIsKnownJoker && lastComboMainRank >= 15) {
+              attackedJoker.add(ev.seat);
+            }
+          } else if (
+            isBigOvertake &&
+            wIsKnownJoker &&
+            lastComboMainRank >= 14
+          ) {
+            hostileTo[ev.seat][wSeat] += 0.6;
+          }
+        } else if (
+          ev.combo.bombTier === 0 &&
+          ev.combo.mainRank >= 13 &&
+          lastComboMainRank >= 12 &&
+          lastTrickPoints < 5 &&
+          ev.remainingCount > 3
+        ) {
+          // Mild aggression: fighting a high normal play for a 0-point trick
+          hostileTo[ev.seat][wSeat] += 0.35;
         }
       }
-      if (
-        lastWinningSeat !== null &&
-        (lastWinningSeat === bjPlayer || lastWinningSeat === sjPlayer) &&
-        ev.combo.bombTier > 0 &&
-        lastTrickPoints >= 15
-      ) {
-        // Could be attacking points
-        attackedJoker.add(ev.seat);
-      }
+
       lastWinningSeat = ev.seat;
       lastComboTier = ev.combo.bombTier;
+      lastComboType = ev.combo.type;
+      lastComboMainRank = ev.combo.mainRank;
       lastWasJokerPlay = isJokerPlay;
       for (const c of ev.combo.cards) lastTrickPoints += c.points;
     } else if (ev.type === 'PASS') {
-      if (
-        lastWinningSeat !== null &&
-        (lastWinningSeat === bjPlayer || lastWinningSeat === sjPlayer) &&
-        lastTrickPoints >= 10
-      ) {
-        protectedJoker.add(ev.seat);
+      if (lastWinningSeat !== null && lastWinningSeat !== ev.seat) {
+        const wSeat = lastWinningSeat;
+        const wIsKnownJoker =
+          lastWasJokerPlay || wSeat === bjPlayer || wSeat === sjPlayer;
+
+        // Passing on a meaningful point trick won by a non-boss mid/low card hints at alliance
+        if (lastComboTier === 0 && lastTrickPoints >= 5) {
+          if (lastComboMainRank <= 12) {
+            yieldedTo[ev.seat][wSeat] += lastTrickPoints >= 15 ? 1.1 : 0.7;
+          } else if (lastComboMainRank <= 14 && lastTrickPoints >= 10) {
+            yieldedTo[ev.seat][wSeat] += 0.35;
+          }
+          if (wIsKnownJoker && lastTrickPoints >= 10 && lastComboMainRank <= 13) {
+            protectedJoker.add(ev.seat);
+          }
+        }
+
+        // Passing on a weak single (<= 9) suggests lower probability of holding a joker
+        if (
+          lastComboTier === 0 &&
+          lastComboType === 'SINGLE' &&
+          lastComboMainRank <= 9 &&
+          obs.players[ev.seat].handCount >= 5
+        ) {
+          passedWeakSingleCount[ev.seat]++;
+        }
       }
     }
   }
@@ -148,6 +218,52 @@ export function buildBeliefState(obs: PlayerObservation): BeliefState {
   const viewerHasBJ = bjPlayer === viewer;
   const viewerHasSJ = sjPlayer === viewer;
   const viewerHasDual = viewerHasBJ && viewerHasSJ;
+
+  // Compute refined per-seat joker probability weights for unrevealed jokers
+  const calcJokerWeights = (
+    knownHolder: SeatIndex | null,
+    partnerKnownHolder: SeatIndex | null,
+  ): [number, number, number, number] => {
+    const weights: [number, number, number, number] = [0, 0, 0, 0];
+    if (knownHolder !== null) {
+      weights[knownHolder] = 1;
+      return weights;
+    }
+    let sum = 0;
+    for (const s of otherSeats) {
+      const cnt = obs.players[s].handCount;
+      if (cnt <= 0) {
+        weights[s] = 0;
+        continue;
+      }
+      // Base prior: proportional to remaining hand size
+      let w = cnt;
+      // Slight reduction for repeatedly passing weak singles
+      w *= Math.pow(0.84, Math.min(3, passedWeakSingleCount[s]));
+
+      // Consistency with the OTHER joker holder (joker holders are teammates in 2v2!)
+      if (partnerKnownHolder !== null && partnerKnownHolder !== s) {
+        const attackedPartner = hostileTo[s][partnerKnownHolder];
+        const yieldedPartner = yieldedTo[s][partnerKnownHolder];
+        if (attackedPartner > 0) {
+          // Bombing a known joker holder strongly lowers probability of holding the other joker
+          w *= Math.exp(-attackedPartner * 0.7);
+        }
+        if (yieldedPartner > 0) {
+          w *= Math.min(1.65, 1 + yieldedPartner * 0.2);
+        }
+      }
+      weights[s] = Math.max(0.02, w);
+      sum += weights[s];
+    }
+    if (sum > 0) {
+      for (const s of otherSeats) weights[s] /= sum;
+    }
+    return weights;
+  };
+
+  const bjWeights = calcJokerWeights(bjPlayer, sjPlayer);
+  const sjWeights = calcJokerWeights(sjPlayer, bjPlayer);
 
   const seatBeliefs = ([0, 1, 2, 3] as SeatIndex[]).map((seat): SeatBelief => {
     if (seat === viewer) {
@@ -169,10 +285,9 @@ export function buildBeliefState(obs: PlayerObservation): BeliefState {
         obs.declaredSeat !== viewer && seat !== obs.declaredSeat;
       return {
         seat,
-        bigJokerProb: bjPlayer === seat ? 1 : bjPlayer !== null ? 0 : 0.33,
-        smallJokerProb: sjPlayer === seat ? 1 : sjPlayer !== null ? 0 : 0.33,
-        dualJokerProb:
-          bjPlayer === seat && sjPlayer === seat ? 1 : 0,
+        bigJokerProb: bjWeights[seat],
+        smallJokerProb: sjWeights[seat],
+        dualJokerProb: bjPlayer === seat && sjPlayer === seat ? 1 : 0,
         teammateProb: isTeammate ? 1 : 0,
         opponentProb: isTeammate ? 0 : 1,
         hasShownJoker: bjPlayer === seat || sjPlayer === seat,
@@ -181,41 +296,74 @@ export function buildBeliefState(obs: PlayerObservation): BeliefState {
       };
     }
 
-    // Hidden identity mode
-    const activeOthers = otherSeats.filter((s) => obs.players[s].handCount > 0);
-    const totalOtherCards = Math.max(
-      1,
-      otherSeats.reduce<number>((acc, s) => acc + obs.players[s].handCount, 0),
-    );
-    const cardShare = obs.players[seat].handCount / totalOtherCards;
+    // Exact resolved 2v2 / silent dual-joker once both jokers are publicly known
+    if (bjPlayer !== null && sjPlayer !== null) {
+      const isDualOther = bjPlayer === sjPlayer;
+      const isTeammate = viewerHasDual
+        ? false
+        : isDualOther
+          ? seat !== bjPlayer
+          : !viewerHasBJ && !viewerHasSJ
+            ? seat !== bjPlayer && seat !== sjPlayer
+            : seat === bjPlayer || seat === sjPlayer;
+      return {
+        seat,
+        bigJokerProb: bjPlayer === seat ? 1 : 0,
+        smallJokerProb: sjPlayer === seat ? 1 : 0,
+        dualJokerProb: bjPlayer === seat && sjPlayer === seat ? 1 : 0,
+        teammateProb: isTeammate ? 1 : 0,
+        opponentProb: isTeammate ? 0 : 1,
+        hasShownJoker: bjPlayer === seat || sjPlayer === seat,
+        protectedJokerPlayer: protectedJoker.has(seat),
+        attackedJokerPlayer: attackedJoker.has(seat),
+      };
+    }
 
-    const bjProb =
-      bjPlayer === seat ? 1 : bjPlayer !== null ? 0 : cardShare;
-    const sjProb =
-      sjPlayer === seat ? 1 : sjPlayer !== null ? 0 : cardShare;
+    // Hidden identity mode with behavioral Bayesian inference
+    const bjProb = bjWeights[seat];
+    const sjProb = sjWeights[seat];
     const dualProb = bjProb * sjProb;
 
     let teammateProb = 1 / 3;
     if (viewerHasDual) {
       teammateProb = 0;
     } else if (viewerHasBJ) {
-      // Partner is whoever holds SJ
+      // Partner is the SJ holder
       teammateProb = sjProb;
     } else if (viewerHasSJ) {
-      // Partner is whoever holds BJ
+      // Partner is the BJ holder
       teammateProb = bjProb;
     } else {
-      // Viewer has NO joker -> partner is another non-joker player!
-      // Probability seat holds NEITHER joker (conditioned on 2v2 vs dual-joker)
+      // Viewer holds NO jokers: partner is another non-joker player (unless one seat has dual jokers)
       const pNoJoker = Math.max(0.02, (1 - bjProb) * (1 - sjProb));
       teammateProb = pNoJoker;
-      if (protectedJoker.has(seat) && !attackedJoker.has(seat)) {
-        teammateProb *= 0.6;
+
+      // Direct interactions with viewer
+      if (hostileTo[seat][viewer] > 0) {
+        teammateProb *= Math.exp(-hostileTo[seat][viewer] * 0.45);
       }
-      if (attackedJoker.has(seat)) {
-        teammateProb = Math.min(0.88, teammateProb * 1.45);
+      if (yieldedTo[seat][viewer] > 0) {
+        teammateProb *= Math.min(1.45, 1 + yieldedTo[seat][viewer] * 0.18);
       }
-      if (activeOthers.length === 0) teammateProb = 0.33;
+
+      // Interactions with known joker holder (if one joker has been shown)
+      const knownEnemyJoker = bjPlayer ?? sjPlayer;
+      if (knownEnemyJoker !== null && seat !== knownEnemyJoker) {
+        if (hostileTo[seat][knownEnemyJoker] > 0) {
+          teammateProb *= Math.min(
+            2.2,
+            1 + hostileTo[seat][knownEnemyJoker] * 0.45,
+          );
+        }
+        if (yieldedTo[seat][knownEnemyJoker] > 0) {
+          teammateProb *= Math.exp(-yieldedTo[seat][knownEnemyJoker] * 0.35);
+        }
+      }
+
+      // If known joker holder IS this seat, definitely opponent (since viewer has 0 jokers)
+      if (bjPlayer === seat || sjPlayer === seat) {
+        teammateProb = 0;
+      }
     }
 
     teammateProb = Math.max(0, Math.min(1, teammateProb));
@@ -233,22 +381,32 @@ export function buildBeliefState(obs: PlayerObservation): BeliefState {
     };
   }) as [SeatBelief, SeatBelief, SeatBelief, SeatBelief];
 
-  // Normalize teammateProb in hidden 2v2 mode if viewer is not dual-joker
-  if (obs.declaredSeat === null && !viewerHasDual) {
-    const sumOther = otherSeats.reduce<number>(
+  // Normalize teammateProb in unrevealed hidden mode (excluding exact 0 seats)
+  if (
+    obs.declaredSeat === null &&
+    !viewerHasDual &&
+    !(bjPlayer !== null && sjPlayer !== null)
+  ) {
+    const eligible = otherSeats.filter((s) => seatBeliefs[s].teammateProb > 0);
+    const sumOther = eligible.reduce<number>(
       (acc, s) => acc + seatBeliefs[s].teammateProb,
       0,
     );
     if (sumOther > 0) {
-      // If viewer holds one joker, sum of teammateProbs across other 3 must be 1.0
-      // If viewer holds neither joker, either 1 teammate (2v2) or 3 opponents (if one seat has dual jokers)
       const expectedSum =
         viewerHasBJ || viewerHasSJ
           ? 1.0
-          : Math.max(0.35, 1.0 - otherSeats.reduce<number>((a, s) => a + seatBeliefs[s].dualJokerProb, 0));
-      for (const s of otherSeats) {
+          : Math.max(
+              0.38,
+              1.0 -
+                otherSeats.reduce<number>(
+                  (a, s) => a + seatBeliefs[s].dualJokerProb,
+                  0,
+                ),
+            );
+      for (const s of eligible) {
         seatBeliefs[s].teammateProb = Math.min(
-          1,
+          0.98,
           (seatBeliefs[s].teammateProb / sumOther) * expectedSum,
         );
         seatBeliefs[s].opponentProb = 1 - seatBeliefs[s].teammateProb;
@@ -268,7 +426,10 @@ export function buildBeliefState(obs: PlayerObservation): BeliefState {
         if (ev.combo.type === 'JOKER_BOMB') jokersShown += 2;
       }
     }
-    selfSuspicionScore = Math.min(1, jokersShown * 0.45 + aggroScore[viewer] * 0.25);
+    selfSuspicionScore = Math.min(
+      1,
+      jokersShown * 0.45 + aggroScore[viewer] * 0.25,
+    );
   }
 
   return {

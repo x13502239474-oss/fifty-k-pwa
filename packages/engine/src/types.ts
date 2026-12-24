@@ -38,6 +38,7 @@ export type ComboType =
   | 'AIRPLANE_SINGLES'
   | 'AIRPLANE_TWO_SINGLES'
   | 'AIRPLANE_PAIRS'
+  | 'FOUR_PLUS_TWO'
   | 'FAKE_50K'
   | 'REAL_50K'
   | 'BOMB_4'
@@ -62,6 +63,8 @@ export interface RuleConfig {
   allowSplitFourThreesBomb: boolean;
   /** Whether a player whose dealt hand has Q-high or lower (no K/A/2/Jokers) and no 4-bomb can unilaterally declare a draw & redeal before first play. Default: true */
   allowQueenHighRedeal: boolean;
+  /** Whether four of a kind + two arbitrary cards can be played as ordinary FOUR_PLUS_TWO (non-bomb, beaten by higher FOUR_PLUS_TWO, 50K, or bombs). Default: true */
+  allowFourPlusTwo: boolean;
   /** Whether BOMB_2222 requires jokers still in hand at play time (false = dealt both jokers & declared). */
   fourTwosRequiresJokersStillInHand: boolean;
   /** End round immediately when 3rd player finishes. Default: true */
@@ -79,6 +82,7 @@ export const DEFAULT_RULE_CONFIG: RuleConfig = {
   allowBareTripleOnLastPlay: true,
   allowSplitFourThreesBomb: true,
   allowQueenHighRedeal: true,
+  allowFourPlusTwo: true,
   fourTwosRequiresJokersStillInHand: false,
   endImmediatelyOnThirdFinish: true,
   lastPlayerRemainingCardsRule: 'DISCARD',

@@ -642,4 +642,77 @@ describe('HandEvaluator & BombEngine', () => {
     stDisabled = submitPlay(stDisabled, 0, ['S3', 'H3', 'C3', 'S7']);
     expect(canSeatPlaySplitThreeBomb(stDisabled, 0)).toBe(false);
   });
+
+  it('supports FOUR_PLUS_TWO as ordinary non-bomb combo beaten by higher FOUR_PLUS_TWO, 50K, and bombs', () => {
+    const f42Singles = evaluateCombo(cards('S4', 'H4', 'C4', 'D4', 'S7', 'D8'))!;
+    expect(f42Singles.type).toBe('FOUR_PLUS_TWO');
+    expect(f42Singles.mainRank).toBe(4);
+    expect(f42Singles.length).toBe(1);
+    expect(f42Singles.bombTier).toBe(0);
+
+    const f42Pair = evaluateCombo(cards('S4', 'H4', 'C4', 'D4', 'S7', 'H7'))!;
+    expect(f42Pair.type).toBe('FOUR_PLUS_TWO');
+    expect(f42Pair.bombTier).toBe(0);
+
+    const f52 = evaluateCombo(cards('S5', 'H5', 'C5', 'D5', 'S3', 'D6'))!;
+    expect(canBeat(f52, f42Singles)).toBe(true);
+    expect(canBeat(f52, f42Pair)).toBe(true);
+    expect(canBeat(f42Singles, f52)).toBe(false);
+
+    // Ordinary combo: cannot beat normal types of other shapes or bombs/50K
+    const single = evaluateCombo(cards('S3'))!;
+    const pair = evaluateCombo(cards('S3', 'H3'))!;
+    const fake50K = evaluateCombo(cards('S5', 'H10', 'CK'))!;
+    const real50K = evaluateCombo(cards('S5', 'S10', 'SK'))!;
+    const bomb3 = evaluateCombo(cards('S3', 'H3', 'C3', 'D3'))!;
+    const bomb2 = evaluateCombo(cards('S2', 'H2', 'C2', 'D2'))!;
+    const jokerBomb = evaluateCombo(cards('JOKER_S', 'JOKER_B'))!;
+
+    expect(canBeat(f52, single)).toBe(false);
+    expect(canBeat(f52, pair)).toBe(false);
+    expect(canBeat(f52, bomb3)).toBe(false);
+    expect(canBeat(f52, fake50K)).toBe(false);
+
+    // Can be bombed by 50K, BOMB_4, BOMB_2222, and JOKER_BOMB
+    expect(canBeat(fake50K, f52)).toBe(true);
+    expect(canBeat(real50K, f52)).toBe(true);
+    expect(canBeat(bomb3, f52)).toBe(true);
+    expect(canBeat(bomb2, f52)).toBe(true);
+    expect(canBeat(jokerBomb, f52)).toBe(true);
+
+    // Illegal variants rejected
+    expect(evaluateCombo(cards('S2', 'H2', 'C2', 'D2', 'S3', 'D4'))).toBeNull();
+    expect(evaluateCombo(cards('S4', 'H4', 'C4', 'D4', 'S2', 'H2'))).toBeNull();
+    expect(evaluateCombo(cards('S4', 'H4', 'C4', 'D4', 'JOKER_S', 'JOKER_B'))).toBeNull();
+    expect(
+      evaluateCombo(cards('S4', 'H4', 'C4', 'D4', 'S3', 'S2'), {
+        ...DEFAULT_RULE_CONFIG,
+        allowTwoInKicker: false,
+      }),
+    ).toBeNull();
+    expect(
+      evaluateCombo(cards('S4', 'H4', 'C4', 'D4', 'S7', 'D8'), {
+        ...DEFAULT_RULE_CONFIG,
+        allowFourPlusTwo: false,
+      }),
+    ).toBeNull();
+
+    // findAllLegalMoves against FOUR_PLUS_TWO emits higher FOUR_PLUS_TWO and bombs
+    const replyHand = cards('S6', 'H6', 'C6', 'D6', 'S3', 'D9', 'H10', 'SK', 'S5');
+    const legalReplies = findAllLegalMoves(replyHand, f42Singles, {
+      canPlayFourTwosBomb: false,
+    });
+    expect(legalReplies.some((m) => m.type === 'FOUR_PLUS_TWO' && m.mainRank === 6)).toBe(true);
+    expect(legalReplies.some((m) => m.type === 'BOMB_4' && m.mainRank === 6)).toBe(true);
+
+    // Leading with mustIncludeCardId: 'S3' emits FOUR_PLUS_TWO containing S3
+    const leadMoves = findAllLegalMoves(
+      cards('S6', 'H6', 'C6', 'D6', 'S3', 'D9'),
+      null,
+      { canPlayFourTwosBomb: false, mustIncludeCardId: 'S3' },
+    );
+    const fLead = leadMoves.find((m) => m.type === 'FOUR_PLUS_TWO');
+    expect(fLead).toBeDefined();
+    expect(fLead!.cards.some((c) => c.id === 'S3')).toBe(true);
+  });
 });

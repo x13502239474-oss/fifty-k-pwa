@@ -481,6 +481,28 @@ export function SettingsModal({
                 alignItems: 'center',
               }}
             >
+              <span>允许四带二（普通牌型，无炸弹效果）</span>
+              <input
+                type="checkbox"
+                checked={settings.ruleConfig.allowFourPlusTwo}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    ...settings,
+                    ruleConfig: {
+                      ...settings.ruleConfig,
+                      allowFourPlusTwo: e.target.checked,
+                    },
+                  })
+                }
+              />
+            </label>
+            <label
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
               <span>四个3先走三个3，剩一张3视为炸弹</span>
               <input
                 type="checkbox"

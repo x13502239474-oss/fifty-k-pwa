@@ -11,6 +11,7 @@ const COMBO_NAMES: Record<ComboType, string> = {
   AIRPLANE_SINGLES: '连三带单',
   AIRPLANE_TWO_SINGLES: '连三带二(散牌)',
   AIRPLANE_PAIRS: '连三带对',
+  FOUR_PLUS_TWO: '四带二',
   FAKE_50K: '假五十K',
   REAL_50K: '真五十K',
   BOMB_4: '四牌炸弹',

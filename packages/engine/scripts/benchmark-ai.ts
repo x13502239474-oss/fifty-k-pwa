@@ -6,11 +6,11 @@ import {
 } from '../src/index.js';
 import {
   mulberry32,
-  runPairedBenchmark,
+  runPureTeamBenchmark,
   simulateRound,
 } from '../src/ai/Simulator.js';
 
-console.log('=== 五十K (50K) 五级 AI 配对复式压测 (Paired Duplicate Deals) ===');
+console.log('=== 五十K (50K) 五级 AI 纯阵营复式压测 (Pure Team Duplicate Deals) ===');
 const pairs: [AILevel, AILevel][] = [
   [2, 1],
   [3, 2],
@@ -21,14 +21,15 @@ const pairs: [AILevel, AILevel][] = [
 ];
 
 for (const [high, low] of pairs) {
-  const res = runPairedBenchmark(high, low, 150, 202600 + high * 100 + low);
+  const res = runPureTeamBenchmark(high, low, 100, 91000 + high * 100 + low);
   console.log(
-    `L${high} vs L${low} (${res.roundsPlayed} rounds): ` +
-      `avgDelta=${res.highAvgDeltaPerSeatRound >= 0 ? '+' : ''}${res.highAvgDeltaPerSeatRound.toFixed(2)} | ` +
-      `winRate=${(res.highWinRate * 100).toFixed(1)}% | ` +
-      `1st=${(res.highFirstPlaceRate * 100).toFixed(1)}% | ` +
-      `4th=${(res.highLastPlaceRate * 100).toFixed(1)}% | ` +
-      `avgMs(L${high})=${res.highAvgMs.toFixed(3)}ms`,
+    `L${high} vs L${low} (${res.games2v2} 2v2 games): ` +
+      `avgDiff=${res.avgTeamDiff2v2 >= 0 ? '+' : ''}${res.avgTeamDiff2v2.toFixed(2)} | ` +
+      `winRate=${(res.winRate2v2 * 100).toFixed(1)}% | ` +
+      `1st=${(res.firstPlaceRate2v2 * 100).toFixed(1)}% | ` +
+      `4th=${(res.lastPlaceRate2v2 * 100).toFixed(1)}% | ` +
+      `1v3(H=${res.silent1v3HighSoloWins}/${res.silent1v3HighSoloTotal}, L=${res.silent1v3LowSoloWins}/${res.silent1v3LowSoloTotal}) | ` +
+      `avgMs(L${high})=${res.highAvgMs.toFixed(2)}ms`,
   );
 }
 
